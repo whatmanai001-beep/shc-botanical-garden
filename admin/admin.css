@@ -236,16 +236,13 @@ svg { display: block; }
   gap: 12px;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 46px; height: 46px;
+  display: block;
+  width: 54px; height: 54px;
   flex: none;
-  border-radius: 14px;
-  background: linear-gradient(140deg, var(--forest-800), var(--forest-600));
-  color: var(--gold-soft);
-  box-shadow: inset 0 0 0 1px rgba(230, 201, 131, 0.35);
+  object-fit: contain;
+  border-radius: 50%;
+  filter: drop-shadow(0 4px 10px rgba(16, 52, 40, 0.16));
 }
-.brand-mark .icon { width: 24px; height: 24px; }
 .login-brand { margin-bottom: 42px; color: var(--forest-900); }
 .login-brand strong, .sidebar-brand strong {
   display: block;
@@ -404,8 +401,13 @@ svg { display: block; }
   padding: 0 8px 24px;
   color: var(--cream);
 }
-.sidebar-brand .brand-mark { width: 42px; height: 42px; border-radius: 12px; }
-.sidebar-brand .brand-mark .icon { width: 22px; height: 22px; }
+.sidebar-brand .brand-mark {
+  width: 46px; height: 46px;
+  padding: 3px;
+  background: #fffdf8;
+  box-shadow: 0 0 0 1px rgba(230, 201, 131, 0.35), 0 6px 16px rgba(0, 0, 0, 0.22);
+  filter: none;
+}
 .sidebar-brand strong { font-size: 1.08rem; }
 .sidebar-brand small { color: rgba(251, 248, 240, 0.55); }
 

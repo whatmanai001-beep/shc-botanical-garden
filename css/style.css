@@ -306,13 +306,15 @@ h1, h2, h3, h4 {
   min-height: 74px;
 }
 
-.brand { display: inline-flex; align-items: center; gap: 0.8rem; flex: none; }
+.brand { display: inline-flex; align-items: center; gap: 0.72rem; flex: none; }
 .brand-mark {
-  width: 44px;
-  height: 44px;
+  display: block;
+  width: 54px;
+  height: 54px;
   flex: none;
-  border-radius: 14px;
-  box-shadow: 0 8px 18px rgba(16, 52, 40, 0.2);
+  object-fit: contain;
+  border-radius: 50%;
+  filter: drop-shadow(0 5px 10px rgba(16, 52, 40, 0.18));
 }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
 .brand-text span {
@@ -1295,7 +1297,15 @@ h1, h2, h3, h4 {
 }
 .footer-brand .brand-text span { color: var(--gold-soft); }
 .footer-brand .brand-text strong { color: #fff; }
-.footer-brand .brand-mark { box-shadow: 0 0 0 1px rgba(230, 201, 131, 0.3); }
+.footer-brand .brand-mark {
+  width: 66px;
+  height: 66px;
+  padding: 4px;
+  border-radius: 50%;
+  background: #fffdf8;
+  box-shadow: 0 0 0 1px rgba(230, 201, 131, 0.38), 0 8px 20px rgba(0, 0, 0, 0.22);
+  filter: none;
+}
 .footer-brand p { margin: 1.1rem 0 0; max-width: 25rem; font-size: 0.89rem; line-height: 1.85; color: rgba(255, 255, 255, 0.56); }
 .footer-col h4 {
   margin: 0 0 1.1rem;
@@ -2159,7 +2169,8 @@ dialog::backdrop { background: rgba(6, 22, 16, 0.8); -webkit-backdrop-filter: bl
 @media (max-width: 520px) {
   .brand-text span { font-size: 0.61rem; letter-spacing: 0.08em; }
   .brand-text strong { font-size: 1.02rem; }
-  .brand-mark { width: 40px; height: 40px; border-radius: 12px; }
+  .brand-mark { width: 44px; height: 44px; }
+  .footer-brand .brand-mark { width: 56px; height: 56px; }
   .nav-bar { min-height: 68px; gap: 0.8rem; }
   .hero-visual { padding: 0.9rem 0 4.3rem 0.4rem; }
   .hero-visual::before { inset: 0.2rem 1rem 2.4rem 1.2rem; border-radius: 26px; }
