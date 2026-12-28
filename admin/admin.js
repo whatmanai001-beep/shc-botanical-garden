@@ -29,7 +29,8 @@
     pageSize: 20,
     search: '',
     group: '',
-    plantPk: null
+    plantPk: null,
+    photoBusy: false
   };
 
   const el = {};
@@ -130,6 +131,18 @@
     el.plantDelete = $('#plant-delete');
     el.plantSuggestCode = $('#pf-suggest-code');
 
+    el.photoNewNote = $('#photo-new-note');
+    el.photoManager = $('#photo-manager');
+    el.photoDrop = $('#photo-drop');
+    el.photoInput = $('#photo-input');
+    el.photoPick = $('#photo-pick');
+    el.photoProgress = $('#photo-progress');
+    el.photoProgressText = $('#photo-progress-text');
+    el.photoError = $('#photo-error');
+    el.photoGrid = $('#photo-grid');
+    el.photoEmpty = $('#photo-empty');
+    el.photoCount = $('#photo-count');
+
     el.usersTbody = $('#users-tbody');
     el.userAddButton = $('#user-add-button');
 
@@ -145,7 +158,9 @@
 
   async function api(path, options) {
     const opts = Object.assign({ method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }, options || {});
-    if (opts.body && typeof opts.body !== 'string') {
+    if (typeof FormData !== 'undefined' && opts.body instanceof FormData) {
+      // ให้เบราว์เซอร์กำหนด multipart boundary เอง
+    } else if (opts.body && typeof opts.body !== 'string') {
       opts.headers = Object.assign({}, opts.headers, { 'Content-Type': 'application/json' });
       opts.body = JSON.stringify(opts.body);
     }
@@ -657,6 +672,19 @@
       f.code.placeholder = 'เช่น ' + suggestNextCode();
     }
     el.plantSave.innerHTML = icon('ai-check') + (editing ? 'บันทึกการแก้ไข' : 'บันทึกข้อมูล');
+
+    // รูปพรรณไม้: เพิ่มได้หลังจากมีรายการพรรณไม้ในฐานข้อมูลแล้ว
+    state.photoBusy = false;
+    el.photoNewNote.hidden = editing;
+    el.photoManager.hidden = !editing;
+    el.photoInput.value = '';
+    el.photoInput.disabled = false;
+    el.photoPick.disabled = false;
+    el.photoProgress.hidden = true;
+    el.photoError.hidden = true;
+    el.photoError.textContent = '';
+    el.photoDrop.classList.remove('is-dragover');
+    renderPlantPhotos(plant);
     return true;
   }
 
@@ -706,18 +734,246 @@
     const payload = plantPayload();
     setButtonBusy(el.plantSave, true, 'กำลังบันทึก...');
     try {
-      if (editingPk) await api('/admin/plants/' + editingPk, { method: 'PUT', body: payload });
-      else await api('/admin/plants', { method: 'POST', body: payload });
-      showToast(editingPk ? 'บันทึกการแก้ไขแล้ว ข้อมูลบนเว็บไซต์อัปเดตทันที' : 'เพิ่มพรรณไม้ลงทะเบียนแล้ว ข้อมูลบนเว็บไซต์อัปเดตทันที');
+      let result;
+      if (editingPk) result = await api('/admin/plants/' + editingPk, { method: 'PUT', body: payload });
+      else result = await api('/admin/plants', { method: 'POST', body: payload });
       state.plantPk = null;
       await refreshAll();
-      if (window.location.hash === '#/plants') handleRoute();
-      else window.location.hash = '#/plants';
+      if (editingPk) {
+        showToast('บันทึกการแก้ไขแล้ว ข้อมูลบนเว็บไซต์อัปเดตทันที');
+        if (window.location.hash === '#/plants') handleRoute();
+        else window.location.hash = '#/plants';
+      } else {
+        const newPk = result && result.plant ? result.plant.pk : null;
+        showToast('เพิ่มพรรณไม้แล้ว เพิ่มรูปพรรณไม้ต่อได้เลย');
+        if (newPk) window.location.hash = '#/plant/' + newPk;
+        else window.location.hash = '#/plants';
+      }
     } catch (error) {
       if (error.status !== 401) showPlantError(error);
     } finally {
       setButtonBusy(el.plantSave, false);
     }
+  }
+
+  /* ---------- plant photos: Google Drive originals + web-optimised WebP ---------- */
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(value / 1024)) + ' KB';
+  }
+
+  function renderPlantPhotos(plant) {
+    const images = (plant && plant.images) || [];
+    el.photoCount.hidden = images.length === 0;
+    el.photoCount.textContent = images.length + ' รูป';
+    el.photoEmpty.hidden = images.length > 0;
+    el.photoGrid.innerHTML = images.map((image) => {
+      const meta = image.width + ' × ' + image.height + ' px · ' + fmtDate(image.createdAt) + ' · ' + formatBytes(image.sizeBytes);
+      return '<figure class="photo-item' + (image.isCover ? ' is-cover' : '') + '">' +
+        '<div class="photo-frame"><img src="' + esc(image.thumbUrl) + '" alt="' + esc('รูปพรรณไม้ ' + (plant ? plant.name : '')) + '" decoding="async" width="' + (image.width || 640) + '" height="' + (image.height || 480) + '">' +
+          (image.isCover ? '<span class="photo-cover-badge">รูปปก</span>' : '') + '</div>' +
+        '<figcaption><span class="photo-name" title="' + esc(image.originalName) + '">' + esc(image.originalName || 'รูปภาพ') + '</span>' +
+          '<span class="photo-meta" title="อัปโหลดโดย ' + esc(displayNameForUsername(image.uploadedBy)) + '">' + esc(meta) + '</span></figcaption>' +
+        '<div class="photo-actions">' +
+          (image.isCover ? '' : '<button class="btn btn-ghost btn-xs" type="button" data-photo-cover="' + image.id + '"' + (state.photoBusy ? ' disabled' : '') + '>ตั้งเป็นรูปปก</button>') +
+          (image.driveUrl ? '<a class="btn btn-ghost btn-xs" href="' + esc(image.driveUrl) + '" target="_blank" rel="noopener">เปิดต้นฉบับ</a>' : '') +
+          '<button class="btn btn-ghost btn-xs btn-photo-delete" type="button" data-photo-delete="' + image.id + '"' + (state.photoBusy ? ' disabled' : '') + '>ลบจากเว็บ</button>' +
+        '</div>' +
+      '</figure>';
+    }).join('');
+  }
+
+  function clearPhotoError() {
+    el.photoError.hidden = true;
+    el.photoError.textContent = '';
+  }
+
+  function showPhotoError(message) {
+    el.photoError.textContent = message;
+    el.photoError.hidden = false;
+  }
+
+  function setPhotoBusy(busy, text) {
+    state.photoBusy = busy;
+    el.photoProgress.hidden = !busy;
+    if (text && el.photoProgressText) el.photoProgressText.textContent = text;
+    el.photoInput.disabled = busy;
+    el.photoPick.disabled = busy;
+    $$('.photo-actions button', el.photoGrid).forEach((button) => { button.disabled = busy; });
+  }
+
+  async function decodeImageSource(file) {
+    let blob = file;
+    const name = String(file.name || '');
+    const isHeic = /^image\/hei[cf]$/i.test(file.type) || /\.hei[cf]$/i.test(name);
+    if (isHeic) {
+      if (typeof window.heic2any !== 'function') {
+        throw new Error('ยังโหลดตัวแปลงไฟล์ HEIC ไม่สำเร็จ กรุณาลองใหม่หรือแปลงเป็น JPG ก่อน');
+      }
+      const converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+      blob = Array.isArray(converted) ? converted[0] : converted;
+    }
+    if (typeof createImageBitmap === 'function') {
+      try { return await createImageBitmap(blob); } catch (error) { /* ลองวิธีสำรองด้านล่าง */ }
+    }
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('เปิดไฟล์รูปนี้ไม่ได้ อาจเป็นไฟล์เสียหรือไม่รองรับ')); };
+      img.src = url;
+    });
+  }
+
+  function canvasToWebp(canvas, quality) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('เบราว์เซอร์นี้สร้างรูป WebP ไม่ได้ กรุณาใช้ Chrome หรือ Edge'));
+      }, 'image/webp', quality);
+    });
+  }
+
+  async function prepareImage(file) {
+    const source = await decodeImageSource(file);
+    const sw = source.width || source.naturalWidth || 0;
+    const sh = source.height || source.naturalHeight || 0;
+    if (!sw || !sh) throw new Error('อ่านขนาดรูปไม่ได้');
+
+    const fullScale = Math.min(1, 1600 / Math.max(sw, sh));
+    const fw = Math.max(1, Math.round(sw * fullScale));
+    const fh = Math.max(1, Math.round(sh * fullScale));
+    const fullCanvas = document.createElement('canvas');
+    fullCanvas.width = fw;
+    fullCanvas.height = fh;
+    const fctx = fullCanvas.getContext('2d');
+    fctx.imageSmoothingEnabled = true;
+    fctx.imageSmoothingQuality = 'high';
+    fctx.drawImage(source, 0, 0, fw, fh);
+    const fullBlob = await canvasToWebp(fullCanvas, 0.82);
+
+    const tw = 640;
+    const th = 480;
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = tw;
+    thumbCanvas.height = th;
+    const tctx = thumbCanvas.getContext('2d');
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    const targetRatio = tw / th;
+    let cropW = sw;
+    let cropH = Math.round(sw / targetRatio);
+    if (cropH > sh) {
+      cropH = sh;
+      cropW = Math.round(sh * targetRatio);
+    }
+    const sx = Math.max(0, Math.round((sw - cropW) / 2));
+    const sy = Math.max(0, Math.round((sh - cropH) / 2));
+    tctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, tw, th);
+    const thumbBlob = await canvasToWebp(thumbCanvas, 0.78);
+
+    if (typeof source.close === 'function') source.close();
+    return { thumbBlob, fullBlob, width: sw, height: sh };
+  }
+
+  async function uploadPhotoFiles(fileList) {
+    if (state.photoBusy) return;
+    const pk = state.plantPk;
+    if (!pk) {
+      showToast('กรุณาบันทึกข้อมูลพรรณไม้ก่อนเพิ่มรูป', true);
+      return;
+    }
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    clearPhotoError();
+    const errors = [];
+    let done = 0;
+    setPhotoBusy(true, 'กำลังเตรียมรูป...');
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      try {
+        if (state.plantPk !== pk) throw new Error('หน้าจอเปลี่ยนเป็นรายการอื่นแล้ว');
+        if (!/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name || '')) {
+          throw new Error('ไม่ใช่ไฟล์รูปภาพที่รองรับ');
+        }
+        if (file.size > 20 * 1024 * 1024) throw new Error('ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 20 MB');
+        el.photoProgressText.textContent = 'กำลังเตรียมรูป ' + (i + 1) + ' จาก ' + files.length + ': ' + file.name;
+        const prepared = await prepareImage(file);
+        if (state.plantPk !== pk) throw new Error('หน้าจอเปลี่ยนเป็นรายการอื่นแล้ว');
+        el.photoProgressText.textContent = 'กำลังอัปโหลดรูป ' + (i + 1) + ' จาก ' + files.length + ' ขึ้น Google Drive...';
+        const form = new FormData();
+        form.append('original', file, file.name || ('photo-' + (i + 1) + '.jpg'));
+        form.append('thumb', prepared.thumbBlob, 'thumb.webp');
+        form.append('full', prepared.fullBlob, 'full.webp');
+        form.append('width', String(prepared.width));
+        form.append('height', String(prepared.height));
+        await api('/admin/plants/' + pk + '/images', { method: 'POST', body: form });
+        done += 1;
+      } catch (error) {
+        if (error.status === 401) {
+          setPhotoBusy(false);
+          return;
+        }
+        errors.push('“' + (file.name || 'รูปภาพ') + '”: ' + (error.message || 'อัปโหลดไม่สำเร็จ'));
+      }
+    }
+    setPhotoBusy(false);
+    if (state.plantPk === pk) {
+      await refreshAll();
+      const updated = findPlant(pk);
+      const formView = $('#view-plant-form');
+      if (updated && formView && !formView.hidden && state.plantPk === pk) renderPlantPhotos(updated);
+    }
+    if (done) showToast('เพิ่มรูปพรรณไม้แล้ว ' + done + ' รูป ข้อมูลบนเว็บไซต์อัปเดตทันที');
+    if (errors.length) showPhotoError('บางรูปไม่สำเร็จ: ' + errors.join(' | '));
+  }
+
+  async function setCoverPhoto(imageId) {
+    if (state.photoBusy) return;
+    const pk = state.plantPk;
+    if (!pk) return;
+    try {
+      await api('/admin/plants/' + pk + '/images/' + imageId, { method: 'PATCH', body: { isCover: true } });
+      await refreshAll();
+      if (state.plantPk === pk) renderPlantPhotos(findPlant(pk));
+      showToast('ตั้งเป็นรูปปกแล้ว รูปปกจะแสดงบนการ์ดพรรณไม้');
+    } catch (error) {
+      if (error.status !== 401) showToast(error.message, true);
+    }
+  }
+
+  function openDeletePhotoModal(imageId) {
+    const plant = findPlant(state.plantPk);
+    const image = plant && (plant.images || []).find((item) => String(item.id) === String(imageId));
+    if (!plant || !image) {
+      showToast('ไม่พบรูปนี้แล้ว กรุณารีเฟรชหน้า', true);
+      return;
+    }
+    openModal(
+      modalHead('ลบรูปออกจากเว็บ', 'ลบรูปนี้?', '') +
+      '<div class="modal-plant"><strong>' + esc(image.originalName || 'รูปภาพ') + '</strong><small>' + esc(plant.name) + ' · ' + esc(plant.code) + '</small></div>' +
+      '<p class="modal-plain">รูปนี้จะหายจากหน้าพรรณไม้ทันที แต่ <strong>ไฟล์ต้นฉบับยังคงอยู่ใน Google Drive</strong> ตามเดิม</p>' +
+      '<p class="form-error" id="photo-delete-error" role="alert" hidden></p>' +
+      '<div class="modal-actions"><button class="btn btn-ghost" type="button" data-modal-close>ยกเลิก</button>' +
+        '<button class="btn btn-danger" id="confirm-photo-delete" type="button">' + icon('ai-trash') + 'ลบรูปนี้ออกจากเว็บ</button></div>'
+    );
+    const button = $('#confirm-photo-delete');
+    button.addEventListener('click', async () => {
+      clearFormError($('#photo-delete-error'));
+      setButtonBusy(button, true, 'กำลังลบ...');
+      try {
+        await api('/admin/plants/' + plant.pk + '/images/' + image.id, { method: 'DELETE' });
+        closeModal();
+        await refreshAll();
+        if (state.plantPk === plant.pk) renderPlantPhotos(findPlant(plant.pk));
+        showToast('ลบรูปออกจากเว็บแล้ว ไฟล์ต้นฉบับยังอยู่ใน Google Drive');
+      } catch (error) {
+        showFormError($('#photo-delete-error'), error);
+        setButtonBusy(button, false);
+      }
+    });
   }
 
   /* ---------- users ---------- */
@@ -1101,6 +1357,44 @@
         state.plantPk = null;
         if (window.location.hash.indexOf('#/plant/') === 0) window.location.hash = '#/plants';
       });
+    });
+
+    el.photoPick.addEventListener('click', () => {
+      if (!state.photoBusy) el.photoInput.click();
+    });
+    el.photoDrop.addEventListener('click', (event) => {
+      if (event.target.closest('button') || state.photoBusy) return;
+      el.photoInput.click();
+    });
+    el.photoInput.addEventListener('change', () => {
+      const files = Array.from(el.photoInput.files || []);
+      el.photoInput.value = '';
+      if (files.length) uploadPhotoFiles(files);
+    });
+    ['dragenter', 'dragover'].forEach((type) => {
+      el.photoDrop.addEventListener(type, (event) => {
+        event.preventDefault();
+        if (!state.photoBusy) el.photoDrop.classList.add('is-dragover');
+      });
+    });
+    el.photoDrop.addEventListener('dragleave', (event) => {
+      if (!el.photoDrop.contains(event.relatedTarget)) el.photoDrop.classList.remove('is-dragover');
+    });
+    el.photoDrop.addEventListener('drop', (event) => {
+      event.preventDefault();
+      el.photoDrop.classList.remove('is-dragover');
+      if (state.photoBusy) return;
+      const files = event.dataTransfer && event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
+      if (files.length) uploadPhotoFiles(files);
+    });
+    el.photoGrid.addEventListener('click', (event) => {
+      const coverButton = event.target.closest('[data-photo-cover]');
+      if (coverButton) {
+        setCoverPhoto(coverButton.getAttribute('data-photo-cover'));
+        return;
+      }
+      const deleteButton = event.target.closest('[data-photo-delete]');
+      if (deleteButton) openDeletePhotoModal(deleteButton.getAttribute('data-photo-delete'));
     });
 
     el.userAddButton.addEventListener('click', () => openUserModal(null));

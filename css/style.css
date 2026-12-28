@@ -2163,6 +2163,78 @@ dialog::backdrop { background: rgba(6, 22, 16, 0.8); -webkit-backdrop-filter: bl
   .toast { border-radius: 16px; width: max-content; }
 }
 
+/* ---------- plant photos: cards + detail gallery ---------- */
+
+.plant-card-media {
+  display: block;
+  flex: none;
+  margin: -1.25rem -1.3rem 1rem;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--sage-pale);
+}
+.plant-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.55s var(--ease);
+}
+.plant-card:hover .plant-card-media img,
+.plant-card:focus-visible .plant-card-media img { transform: scale(1.045); }
+.plant-card.has-photo { min-height: 0; }
+
+.dialog-gallery { display: grid; gap: 8px; margin: 0 0 1.1rem; }
+.dialog-photo-main {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--sage-pale);
+  cursor: zoom-in;
+}
+.dialog-photo-main img { display: block; width: 100%; max-height: 360px; object-fit: cover; }
+.dialog-photo-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 36, 28, 0.78);
+  color: #fffdf8;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.6;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.dialog-photo-zoom .icon { width: 14px; height: 14px; }
+.dialog-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
+.dialog-thumb {
+  flex: 0 0 74px;
+  width: 74px;
+  height: 56px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 11px;
+  background: var(--sage-pale);
+  opacity: 0.68;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
+}
+.dialog-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dialog-thumb:hover,
+.dialog-thumb.is-active { opacity: 1; border-color: var(--gold); }
+@media (max-width: 640px) {
+  .dialog-photo-main img { max-height: 280px; }
+}
+
 /* ---------- reduced motion & print ---------- */
 
 @media (prefers-reduced-motion: reduce) {

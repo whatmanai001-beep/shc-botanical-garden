@@ -327,7 +327,12 @@
     var tags = '<span class="tag">' + esc(plant.habitGroup) + '</span>' +
       (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '');
     var traits = plant.traits ? esc(plant.traits) : 'ไม่มีข้อมูลลักษณะเด่นของพืชในทะเบียน';
-    return '<button class="plant-card" type="button" data-plant-id="' + escAttr(plant.id) + '" aria-label="ดูรายละเอียด ' + escAttr(plant.name) + ' ' + escAttr(plant.scientificName || '') + '">' +
+    var cover = plant.images && plant.images.length ? plant.images[0] : null;
+    var media = cover
+      ? '<span class="plant-card-media"><img src="' + escAttr(cover.thumbUrl) + '" alt="" loading="lazy" decoding="async" width="640" height="480"></span>'
+      : '';
+    return '<button class="plant-card' + (cover ? ' has-photo' : '') + '" type="button" data-plant-id="' + escAttr(plant.id) + '" aria-label="ดูรายละเอียด ' + escAttr(plant.name) + ' ' + escAttr(plant.scientificName || '') + '">' +
+      media +
       '<span class="plant-card-top">' + tags + '<span class="plant-code">รหัส ' + esc(shortCode) + '</span></span>' +
       '<span class="plant-name">' + esc(plant.name) + '</span>' +
       '<span class="plant-sci">' + esc(plant.scientificName || 'ไม่ระบุชื่อวิทยาศาสตร์') + '</span>' +
@@ -585,6 +590,25 @@
     return '<div class="dialog-fact"><dt><svg class="icon" aria-hidden="true"><use href="#' + icon + '"></use></svg>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
   }
 
+  function galleryHTML(plant) {
+    var images = plant.images || [];
+    if (!images.length) return '';
+    var main = images[0];
+    var html = '<div class="dialog-gallery">' +
+      '<button class="dialog-photo-main" type="button" data-photo-open="' + escAttr(main.fullUrl) + '" aria-label="เปิดดูรูปพรรณไม้ขนาดเต็ม">' +
+        '<img src="' + escAttr(main.fullUrl) + '" alt="' + escAttr('รูปพรรณไม้ ' + plant.name) + '" loading="lazy" decoding="async" width="' + (main.width || 1600) + '" height="' + (main.height || 1200) + '">' +
+        '<span class="dialog-photo-zoom"><svg class="icon" aria-hidden="true"><use href="#i-expand"></use></svg>ดูรูปขนาดเต็ม</span>' +
+      '</button>';
+    if (images.length > 1) {
+      html += '<div class="dialog-thumbs" aria-label="รูปพรรณไม้ทั้งหมด">' + images.map(function (image, index) {
+        return '<button class="dialog-thumb' + (index === 0 ? ' is-active' : '') + '" type="button" data-gallery-full="' + escAttr(image.fullUrl) + '" aria-label="ดูรูปที่ ' + (index + 1) + '">' +
+          '<img src="' + escAttr(image.thumbUrl) + '" alt="" loading="lazy" decoding="async" width="640" height="480"></button>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   function renderDialog(plant) {
     var relatedPool = plant.family
       ? plants.filter(function (item) { return item.family === plant.family && item.id !== plant.id; })
@@ -599,6 +623,7 @@
         (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '') +
         '<span class="tag">' + esc(plant.family || 'ไม่ระบุวงศ์') + '</span>' +
       '</div>' +
+      galleryHTML(plant) +
       '<h2 class="dialog-title" id="dialog-title">' + esc(plant.name) + '</h2>' +
       '<p class="dialog-sci">' + esc(plant.scientificName || 'ไม่ระบุชื่อวิทยาศาสตร์') + '</p>' +
       '<p class="dialog-names"><strong>ชื่อพื้นเมือง:</strong> ' + esc(plant.localNames || 'ไม่ระบุ') + '</p>' +
@@ -693,6 +718,27 @@
     });
 
     el.dialogContent.addEventListener('click', function (event) {
+      var photoOpen = event.target.closest('[data-photo-open]');
+      if (photoOpen) {
+        window.open(photoOpen.getAttribute('data-photo-open'), '_blank', 'noopener');
+        return;
+      }
+
+      var galleryThumb = event.target.closest('[data-gallery-full]');
+      if (galleryThumb) {
+        var mainButton = el.dialogContent.querySelector('.dialog-photo-main');
+        var fullUrl = galleryThumb.getAttribute('data-gallery-full');
+        if (mainButton && fullUrl) {
+          mainButton.setAttribute('data-photo-open', fullUrl);
+          var mainImage = mainButton.querySelector('img');
+          if (mainImage) mainImage.src = fullUrl;
+        }
+        Array.prototype.forEach.call(el.dialogContent.querySelectorAll('.dialog-thumb'), function (thumb) {
+          thumb.classList.toggle('is-active', thumb === galleryThumb);
+        });
+        return;
+      }
+
       var codeButton = event.target.closest('[data-copy-code]');
       if (codeButton) {
         copyText(codeButton.getAttribute('data-copy-code')).then(function (ok) {

@@ -6,3 +6,7 @@ pages_build_output_dir = "."
 binding = "DB"
 database_name = "shc-garden-db"
 database_id = "ae64410e-b4ae-49ba-bae7-a17f5de2589a"
+
+[[kv_namespaces]]
+binding = "IMAGES"
+id = "90d73ebaf080497095868d433cfc299a"

@@ -44,7 +44,8 @@ const FIELD_LABELS = {
   traits: 'ลักษณะเด่น',
   location: 'บริเวณที่พบ',
   firstYear: 'ปีที่พบครั้งแรก',
-  introduced: 'มาจากต่างประเทศ'
+  introduced: 'มาจากต่างประเทศ',
+  photos: 'รูปพรรณไม้'
 };
 
 class HttpError extends Error {
@@ -352,7 +353,29 @@ async function handleChangePassword(context) {
 
 /* ---------- plant data ---------- */
 
-function publicPlant(row) {
+function publicImage(row) {
+  return {
+    id: row.id,
+    thumbUrl: '/api/images/' + row.thumb_key,
+    fullUrl: '/api/images/' + row.full_key,
+    width: Number(row.width) || 0,
+    height: Number(row.height) || 0,
+    isCover: !!row.is_cover
+  };
+}
+
+function adminImage(row) {
+  return Object.assign(publicImage(row), {
+    originalName: row.original_name || '',
+    fileName: row.file_name || '',
+    driveUrl: row.drive_url || '',
+    uploadedBy: row.uploaded_by || '',
+    sizeBytes: Number(row.size_bytes) || 0,
+    createdAt: row.created_at || ''
+  });
+}
+
+function publicPlant(row, images) {
   return {
     id: row.code,
     code: row.code,
@@ -368,17 +391,40 @@ function publicPlant(row) {
     introduced: !!row.introduced,
     hasTraits: !!row.traits,
     hasLocation: !!row.location,
-    sciMissing: !row.scientific_name
+    sciMissing: !row.scientific_name,
+    images: (images || []).map(publicImage)
   };
 }
 
-function adminPlant(row) {
+function adminPlant(row, images) {
   return Object.assign(publicPlant(row), {
     pk: row.pk,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    updatedBy: row.updated_by || ''
+    updatedBy: row.updated_by || '',
+    images: (images || []).map(adminImage)
   });
+}
+
+function groupImages(rows) {
+  const map = new Map();
+  (rows || []).forEach((row) => {
+    if (!map.has(row.plant_pk)) map.set(row.plant_pk, []);
+    map.get(row.plant_pk).push(row);
+  });
+  return map;
+}
+
+async function loadImagesByPlant(db) {
+  const result = await db.prepare('SELECT * FROM plant_images ORDER BY plant_pk, is_cover DESC, id ASC').all();
+  return groupImages(result.results || []);
+}
+
+async function getPlantImages(db, pk) {
+  const result = await db.prepare(
+    'SELECT * FROM plant_images WHERE plant_pk = ? ORDER BY is_cover DESC, id ASC'
+  ).bind(pk).all();
+  return result.results || [];
 }
 
 function topCounts(map, limit) {
@@ -492,7 +538,8 @@ async function logRevision(db, entry) {
 async function handlePublicPlants(context) {
   const rows = await context.env.DB.prepare('SELECT * FROM plants ORDER BY pk').all();
   const list = rows.results || [];
-  return json({ meta: buildMeta(list), plants: list.map(publicPlant) });
+  const imageMap = await loadImagesByPlant(context.env.DB);
+  return json({ meta: buildMeta(list), plants: list.map((row) => publicPlant(row, imageMap.get(row.pk) || [])) });
 }
 
 async function handlePublicStats(context) {
@@ -505,7 +552,8 @@ async function handlePublicStats(context) {
 async function handleAdminPlants(context) {
   await requireUser(context, ['admin', 'editor']);
   const rows = await context.env.DB.prepare('SELECT * FROM plants ORDER BY pk').all();
-  return json({ plants: (rows.results || []).map(adminPlant) });
+  const imageMap = await loadImagesByPlant(context.env.DB);
+  return json({ plants: (rows.results || []).map((row) => adminPlant(row, imageMap.get(row.pk) || [])) });
 }
 
 async function handleCreatePlant(context) {
@@ -566,6 +614,9 @@ async function handleUpdatePlant(context, pkValue) {
   await logRevision(env.DB, {
     plantPk: pk, action: 'update', plant: after, user: auth.user, changedAt: now, before, after
   });
+  if (data.name !== beforeRow.name || data.code !== beforeRow.code) {
+    await renameDriveFolders(env, pk, data.code, data.name);
+  }
   return json({ plant: adminPlant(row) });
 }
 
@@ -576,8 +627,18 @@ async function handleDeletePlant(context, pkValue) {
   const beforeRow = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
   if (!beforeRow) throw new HttpError(404, 'ไม่พบพรรณไม้รายการนี้ อาจถูกลบไปแล้ว');
   const before = publicPlant(beforeRow);
+  const imageRows = await getPlantImages(env.DB, pk);
   const now = nowIso();
+  await env.DB.prepare('DELETE FROM plant_images WHERE plant_pk = ?').bind(pk).run();
   await env.DB.prepare('DELETE FROM plants WHERE pk = ?').bind(pk).run();
+  if (env.IMAGES) {
+    const keys = [];
+    imageRows.forEach((image) => { keys.push(image.thumb_key, image.full_key); });
+    const validKeys = keys.filter(Boolean);
+    await Promise.allSettled(validKeys.map((key) => env.IMAGES.delete(key)));
+    await purgeImageCache(context, validKeys);
+  }
+  // ไฟล์ต้นฉบับใน Google Drive ยังคงเก็บไว้เป็นคลังภาพของโรงเรียน
   await logRevision(env.DB, {
     plantPk: null, action: 'delete', plant: before, user: auth.user, changedAt: now, before, after: null
   });
@@ -619,6 +680,294 @@ async function handleActivity(context) {
     summary: summarizeRevision(row.action, row.before_json, row.after_json)
   }));
   return json({ items });
+}
+
+/* ---------- plant images: Google Drive originals + Cloudflare KV web sizes ---------- */
+
+const IMAGE_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'image/heif': 'heif'
+};
+const IMAGE_KEY_PATTERN = /^plants\/\d+\/[A-Za-z0-9_-]+-(?:thumb|full)\.webp$/;
+const MAX_ORIGINAL_BYTES = 20 * 1024 * 1024;
+const MAX_THUMB_BYTES = 1.5 * 1024 * 1024;
+const MAX_FULL_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 12000;
+
+function isFileLike(value) {
+  return !!value && typeof value === 'object' && typeof value.arrayBuffer === 'function' && typeof value.name === 'string';
+}
+
+function safeOriginalName(name) {
+  const cleaned = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim();
+  return cleaned.slice(-140) || 'photo.jpg';
+}
+
+function bytesToBase64(bytes) {
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunk, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function driveErrorMessage(code) {
+  const text = String(code || '');
+  if (/unauthorized/i.test(text)) return 'การเชื่อมต่อ Google Drive ไม่ผ่าน กรุณาแจ้งผู้ดูแลเว็บ';
+  if (/too large/i.test(text)) return 'ไฟล์ต้นฉบับมีขนาดใหญ่เกินไปสำหรับ Google Drive';
+  if (/empty file/i.test(text)) return 'ไฟล์ต้นฉบับว่างเปล่า กรุณาเลือกไฟล์ใหม่';
+  return 'บันทึกไฟล์ต้นฉบับลง Google Drive ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
+}
+
+async function callDrive(env, payload) {
+  if (!env.DRIVE_UPLOAD_URL || !env.DRIVE_UPLOAD_TOKEN) {
+    throw new HttpError(503, 'ยังไม่ได้ตั้งค่าการเก็บไฟล์ต้นฉบับใน Google Drive กรุณาแจ้งผู้ดูแลเว็บ');
+  }
+  let response;
+  try {
+    response = await fetch(env.DRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ token: env.DRIVE_UPLOAD_TOKEN }, payload)),
+      redirect: 'follow'
+    });
+  } catch (error) {
+    console.error('Drive bridge network error:', error && error.message);
+    throw new HttpError(502, 'เชื่อมต่อ Google Drive ไม่ได้ กรุณาลองใหม่อีกครั้ง');
+  }
+  const text = await response.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch (error) { data = null; }
+  if (!response.ok || !data || !data.ok) {
+    console.error('Drive bridge failed:', response.status, data && data.error, text.slice(0, 160));
+    throw new HttpError(502, driveErrorMessage(data && data.error));
+  }
+  return data;
+}
+
+function photoSummary(images) {
+  const cover = (images || []).find((image) => image.is_cover);
+  return `${(images || []).length} รูป${cover ? ' (ปก #' + cover.id + ')' : ''}`;
+}
+
+async function touchPlantForPhoto(env, plantRow, beforeImages, afterImages, auth) {
+  const now = nowIso();
+  await env.DB.prepare('UPDATE plants SET updated_at = ?, updated_by = ? WHERE pk = ?')
+    .bind(now, auth.user.username, plantRow.pk).run();
+  const before = Object.assign(publicPlant(plantRow), { photos: photoSummary(beforeImages) });
+  const after = Object.assign(publicPlant(plantRow), { photos: photoSummary(afterImages) });
+  await logRevision(env.DB, {
+    plantPk: plantRow.pk,
+    action: 'update',
+    plant: after,
+    user: auth.user,
+    changedAt: now,
+    before,
+    after
+  });
+}
+
+async function renameDriveFolders(env, pk, code, name) {
+  if (!env.DRIVE_UPLOAD_URL || !env.DRIVE_UPLOAD_TOKEN) return;
+  try {
+    const result = await env.DB.prepare(
+      "SELECT DISTINCT drive_folder_id FROM plant_images WHERE plant_pk = ? AND drive_folder_id != ''"
+    ).bind(pk).all();
+    const folderIds = (result.results || []).map((row) => row.drive_folder_id);
+    for (const folderId of folderIds) {
+      try {
+        await callDrive(env, { action: 'renameFolder', folderId, code, plantName: name });
+      } catch (error) {
+        console.error('Drive folder rename skipped:', folderId, error && error.message);
+      }
+    }
+  } catch (error) {
+    console.error('Drive folder lookup failed:', error && error.message);
+  }
+}
+
+async function handleUploadImage(context, pkValue) {
+  const { request, env } = context;
+  const auth = await requireUser(context, ['admin', 'editor']);
+  const pk = parsePk(pkValue);
+  const plant = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
+  if (!plant) throw new HttpError(404, 'ไม่พบพรรณไม้รายการนี้ อาจถูกลบไปแล้ว');
+  if (!env.IMAGES) throw new HttpError(503, 'ยังไม่ได้ตั้งค่าที่เก็บรูปย่อ กรุณาแจ้งผู้ดูแลเว็บ');
+
+  let form;
+  try { form = await request.formData(); } catch (error) { throw new HttpError(400, 'ข้อมูลไฟล์ที่ส่งมาไม่ถูกต้อง'); }
+  const original = form.get('original');
+  const thumb = form.get('thumb');
+  const full = form.get('full');
+  if (!isFileLike(original) || !isFileLike(thumb) || !isFileLike(full)) {
+    throw new HttpError(400, 'กรุณาเลือกไฟล์รูปและรอให้ระบบย่อรูปเสร็จก่อนบันทึก');
+  }
+  if (!original.size || original.size > MAX_ORIGINAL_BYTES) {
+    throw new HttpError(413, 'ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 20 MB ต่อรูป');
+  }
+  if (thumb.type !== 'image/webp' || full.type !== 'image/webp') {
+    throw new HttpError(400, 'ไฟล์รูปย่อไม่ถูกต้อง กรุณาลองเลือกไฟล์ใหม่อีกครั้ง');
+  }
+  if (!thumb.size || thumb.size > MAX_THUMB_BYTES || !full.size || full.size > MAX_FULL_BYTES) {
+    throw new HttpError(413, 'รูปย่อมีขนาดใหญ่เกินไป กรุณาลองเลือกไฟล์ใหม่อีกครั้ง');
+  }
+  const width = Number(form.get('width'));
+  const height = Number(form.get('height'));
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+    throw new HttpError(400, 'ขนาดรูปไม่ถูกต้อง กรุณาลองเลือกไฟล์ใหม่อีกครั้ง');
+  }
+
+  const originalName = safeOriginalName(original.name);
+  const mime = String(original.type || '').toLowerCase();
+  let extension = IMAGE_EXTENSIONS[mime] || '';
+  if (!extension) {
+    const match = /\.([A-Za-z0-9]{1,5})$/.exec(originalName);
+    const candidate = match ? match[1].toLowerCase().replace(/^jpeg$/, 'jpg') : '';
+    if (['jpg', 'png', 'webp', 'gif', 'heic', 'heif'].includes(candidate)) extension = candidate;
+  }
+  if (!extension) throw new HttpError(400, 'รองรับไฟล์รูป JPG, PNG, WebP, GIF หรือ HEIC เท่านั้น');
+
+  await env.DB.prepare('UPDATE plants SET drive_upload_seq = drive_upload_seq + 1 WHERE pk = ?').bind(pk).run();
+  const sequenceRow = await env.DB.prepare('SELECT drive_upload_seq FROM plants WHERE pk = ?').bind(pk).first();
+  const sequence = Number(sequenceRow && sequenceRow.drive_upload_seq) || 1;
+
+  const originalBytes = new Uint8Array(await original.arrayBuffer());
+  const drive = await callDrive(env, {
+    action: 'upload',
+    code: plant.code,
+    plantName: plant.name,
+    seq: sequence,
+    originalName,
+    mimeType: mime || ('image/' + extension),
+    base64: bytesToBase64(originalBytes),
+    uploadedBy: auth.user.displayName || auth.user.username
+  });
+  if (!drive.fileId) throw new HttpError(502, 'Google Drive ไม่ได้ส่งรหัสไฟล์กลับมา กรุณาลองใหม่อีกครั้ง');
+
+  const stamp = randomToken(10);
+  const thumbKey = `plants/${pk}/${stamp}-thumb.webp`;
+  const fullKey = `plants/${pk}/${stamp}-full.webp`;
+  try {
+    await env.IMAGES.put(thumbKey, await thumb.arrayBuffer());
+    await env.IMAGES.put(fullKey, await full.arrayBuffer());
+  } catch (error) {
+    console.error('KV image put failed:', error && error.message);
+    await Promise.allSettled([env.IMAGES.delete(thumbKey), env.IMAGES.delete(fullKey)]);
+    throw new HttpError(500, 'บันทึกรูปย่อสำหรับเว็บไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const beforeRows = await getPlantImages(env.DB, pk);
+  const isCover = beforeRows.length === 0 ? 1 : 0;
+  const now = nowIso();
+  let insertResult;
+  try {
+    insertResult = await env.DB.prepare(
+      `INSERT INTO plant_images
+         (plant_pk, drive_file_id, drive_folder_id, drive_url, original_name, file_name, mime_type,
+          size_bytes, thumb_key, full_key, width, height, is_cover, uploaded_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      pk, drive.fileId, drive.folderId || '', drive.url || '', originalName, drive.fileName || '',
+      mime || ('image/' + extension), original.size, thumbKey, fullKey, width, height, isCover,
+      auth.user.username, now
+    ).run();
+  } catch (error) {
+    console.error('Image row insert failed:', error && error.message);
+    await Promise.allSettled([env.IMAGES.delete(thumbKey), env.IMAGES.delete(fullKey)]);
+    throw error;
+  }
+  const newId = insertResult.meta.last_row_id;
+  const afterRows = await getPlantImages(env.DB, pk);
+  await touchPlantForPhoto(env, plant, beforeRows, afterRows, auth);
+  const created = afterRows.find((row) => row.id === newId);
+  return json({ image: adminImage(created) }, 201);
+}
+
+async function handleUpdateImage(context, pkValue, imageIdValue) {
+  const { env } = context;
+  const auth = await requireUser(context, ['admin', 'editor']);
+  const pk = parsePk(pkValue);
+  const imageId = parsePk(imageIdValue);
+  const body = await readJson(context.request);
+  if (body.isCover !== true) throw new HttpError(400, 'คำขอตั้งรูปปกไม่ถูกต้อง');
+  const plant = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
+  if (!plant) throw new HttpError(404, 'ไม่พบพรรณไม้รายการนี้');
+  const image = await env.DB.prepare('SELECT * FROM plant_images WHERE id = ? AND plant_pk = ?').bind(imageId, pk).first();
+  if (!image) throw new HttpError(404, 'ไม่พบรูปนี้ในรายการพรรณไม้');
+  const beforeRows = await getPlantImages(env.DB, pk);
+  await env.DB.prepare('UPDATE plant_images SET is_cover = 0 WHERE plant_pk = ?').bind(pk).run();
+  await env.DB.prepare('UPDATE plant_images SET is_cover = 1 WHERE id = ? AND plant_pk = ?').bind(imageId, pk).run();
+  const afterRows = await getPlantImages(env.DB, pk);
+  await touchPlantForPhoto(env, plant, beforeRows, afterRows, auth);
+  return json({ ok: true });
+}
+
+async function handleDeleteImage(context, pkValue, imageIdValue) {
+  const { env } = context;
+  const auth = await requireUser(context, ['admin', 'editor']);
+  const pk = parsePk(pkValue);
+  const imageId = parsePk(imageIdValue);
+  const plant = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
+  if (!plant) throw new HttpError(404, 'ไม่พบพรรณไม้รายการนี้');
+  const image = await env.DB.prepare('SELECT * FROM plant_images WHERE id = ? AND plant_pk = ?').bind(imageId, pk).first();
+  if (!image) throw new HttpError(404, 'ไม่พบรูปนี้ในรายการพรรณไม้');
+  const beforeRows = await getPlantImages(env.DB, pk);
+  await env.DB.prepare('DELETE FROM plant_images WHERE id = ? AND plant_pk = ?').bind(imageId, pk).run();
+  let afterRows = await getPlantImages(env.DB, pk);
+  if (image.is_cover && afterRows.length) {
+    await env.DB.prepare('UPDATE plant_images SET is_cover = 1 WHERE id = ?').bind(afterRows[0].id).run();
+    afterRows = await getPlantImages(env.DB, pk);
+  }
+  if (env.IMAGES) {
+    await Promise.allSettled([env.IMAGES.delete(image.thumb_key), env.IMAGES.delete(image.full_key)]);
+    await purgeImageCache(context, [image.thumb_key, image.full_key]);
+  }
+  // ไฟล์ต้นฉบับยังคงอยู่ใน Google Drive ตามนโยบายคลังภาพของโรงเรียน
+  await touchPlantForPhoto(env, plant, beforeRows, afterRows, auth);
+  return json({ ok: true, originalKept: true });
+}
+
+async function purgeImageCache(context, keys) {
+  const valid = (keys || []).filter(Boolean);
+  if (!valid.length || typeof caches === 'undefined' || !caches.default) return;
+  const origin = new URL(context.request.url).origin;
+  await Promise.allSettled(valid.map((key) => caches.default.delete(new Request(origin + '/api/images/' + key))));
+}
+
+async function handleImage(context, key) {
+  if (!IMAGE_KEY_PATTERN.test(key)) throw new HttpError(404, 'ไม่พบรูปภาพ');
+  const etag = '"' + key.split('/').pop().replace(/[^A-Za-z0-9_-]/g, '') + '"';
+  const baseHeaders = {
+    'Content-Type': 'image/webp',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    'ETag': etag
+  };
+  if (context.request.headers.get('If-None-Match') === etag) {
+    return new Response(null, { status: 304, headers: baseHeaders });
+  }
+  const cacheKey = new Request(new URL(context.request.url).origin + '/api/images/' + key, { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  if (!context.env.IMAGES) throw new HttpError(500, 'ยังไม่ได้ตั้งค่าที่เก็บรูปภาพ');
+  const buffer = await context.env.IMAGES.get(key, { type: 'arrayBuffer' });
+  if (!buffer) throw new HttpError(404, 'ไม่พบรูปภาพ');
+  const headers = new Headers(baseHeaders);
+  const response = new Response(buffer, { status: 200, headers });
+  if (cache) {
+    const put = cache.put(cacheKey, response.clone()).catch(() => {});
+    if (typeof context.waitUntil === 'function') context.waitUntil(put);
+    else await put;
+  }
+  return response;
 }
 
 /* ---------- users (admin only) ---------- */
@@ -763,6 +1112,9 @@ async function route(context) {
 
   if (method === 'GET' && head === 'plants' && rest.length === 1) return handlePublicPlants(context);
   if (method === 'GET' && head === 'stats' && rest.length === 1) return handlePublicStats(context);
+  if (method === 'GET' && head === 'images' && rest.length >= 3) {
+    return handleImage(context, rest.slice(1).join('/'));
+  }
 
   if (head === 'auth') {
     if (method === 'POST' && second === 'login' && rest.length === 2) return handleLogin(context);
@@ -782,6 +1134,9 @@ async function route(context) {
       if (method === 'POST' && rest.length === 2) return handleCreatePlant(context);
       if (method === 'PUT' && rest.length === 3) return handleUpdatePlant(context, id);
       if (method === 'DELETE' && rest.length === 3) return handleDeletePlant(context, id);
+      if (method === 'POST' && rest.length === 4 && rest[3] === 'images') return handleUploadImage(context, id);
+      if (method === 'PATCH' && rest.length === 5 && rest[3] === 'images') return handleUpdateImage(context, id, rest[4]);
+      if (method === 'DELETE' && rest.length === 5 && rest[3] === 'images') return handleDeleteImage(context, id, rest[4]);
     }
     if (resource === 'users') {
       if (method === 'GET' && rest.length === 2) return handleListUsers(context);

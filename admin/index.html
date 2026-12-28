@@ -369,6 +369,31 @@
             </div>
           </section>
 
+          <section class="form-card" aria-labelledby="photo-section-title">
+            <div class="form-card-head">
+              <span class="step-num">4</span>
+              <div><h2 id="photo-section-title">รูปพรรณไม้ <span class="photo-count" id="photo-count" hidden></span></h2><p>ต้นฉบับเก็บเป็นระบบใน Google Drive และเว็บแสดงรูปย่อ WebP ที่โหลดเร็ว</p></div>
+            </div>
+            <div class="photo-new-note" id="photo-new-note">
+              <span class="photo-new-icon"><svg class="icon" aria-hidden="true"><use href="#ai-spark"></use></svg></span>
+              <div><strong>บันทึกข้อมูลพรรณไม้ก่อนเพิ่มรูป</strong><p>กด “บันทึกข้อมูล” ด้านล่าง ระบบจะพาไปหน้ารายการนี้พร้อมช่องเพิ่มรูปทันที</p></div>
+            </div>
+            <div class="photo-manager" id="photo-manager" hidden>
+              <div class="photo-drop" id="photo-drop">
+                <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" multiple hidden>
+                <span class="photo-drop-icon"><svg class="icon" aria-hidden="true"><use href="#ai-plus"></use></svg></span>
+                <div class="photo-drop-text"><strong>ลากรูปมาวางที่นี่ หรือเลือกรูปจากอุปกรณ์</strong><span>JPG, PNG, WebP, GIF หรือ HEIC · รูปละไม่เกิน 20 MB · เลือกได้หลายรูปพร้อมกัน</span></div>
+                <button class="btn btn-ghost btn-sm" id="photo-pick" type="button">เลือกรูป</button>
+              </div>
+              <p class="photo-hint">ระบบจะย่อรูปเป็น WebP 2 ขนาดเพื่อแสดงบนการ์ดและหน้ารายละเอียด ส่วนไฟล์ต้นฉบับจะถูกเก็บใน Google Drive แยกโฟลเดอร์ตามรหัสพรรณไม้</p>
+              <div class="photo-progress" id="photo-progress" hidden role="status"><span class="spinner" aria-hidden="true"></span><span id="photo-progress-text">กำลังอัปโหลด...</span></div>
+              <p class="form-error" id="photo-error" role="alert" hidden></p>
+              <div class="photo-grid" id="photo-grid"></div>
+              <p class="photo-empty" id="photo-empty">ยังไม่มีรูปสำหรับพรรณไม้นี้</p>
+              <p class="photo-foot"><svg class="icon" aria-hidden="true"><use href="#ai-leaf"></use></svg><span>ลบรูปออกจากเว็บแล้ว ไฟล์ต้นฉบับยังคงอยู่ใน Google Drive เสมอ และรูปแรกจะถูกตั้งเป็นรูปปกให้อัตโนมัติ</span></p>
+            </div>
+          </section>
+
           <div class="form-actions">
             <button class="btn btn-ghost btn-delete" id="plant-delete" type="button" hidden><svg class="icon"><use href="#ai-trash"></use></svg>ลบรายการนี้</button>
             <a class="btn btn-ghost" href="#/plants">ยกเลิก</a>
@@ -467,6 +492,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/admin/vendor/heic2any.min.js" defer></script>
 <script src="/admin/admin.js" defer></script>
 </body>
 </html>
