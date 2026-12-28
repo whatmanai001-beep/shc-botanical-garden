@@ -30,7 +30,10 @@
     search: '',
     group: '',
     plantPk: null,
-    photoBusy: false
+    photoBusy: false,
+    pendingPhotos: [],
+    pendingUpload: null,
+    photoSeq: 0
   };
 
   const el = {};
@@ -134,6 +137,8 @@
     el.photoNewNote = $('#photo-new-note');
     el.photoManager = $('#photo-manager');
     el.photoDrop = $('#photo-drop');
+    el.photoDropTitle = $('#photo-drop-title');
+    el.photoHint = $('#photo-hint');
     el.photoInput = $('#photo-input');
     el.photoPick = $('#photo-pick');
     el.photoProgress = $('#photo-progress');
@@ -644,6 +649,7 @@
     }
     const editing = !!plant;
     state.plantPk = editing ? plant.pk : null;
+    clearPendingPhotos();
     el.plantForm.reset();
     clearPlantErrors();
     el.plantFormEyebrow.textContent = editing ? 'แก้ไขรายการในทะเบียน' : 'เพิ่มรายการใหม่';
@@ -671,12 +677,10 @@
       f.habitGroup.value = '';
       f.code.placeholder = 'เช่น ' + suggestNextCode();
     }
-    el.plantSave.innerHTML = icon('ai-check') + (editing ? 'บันทึกการแก้ไข' : 'บันทึกข้อมูล');
-
-    // รูปพรรณไม้: เพิ่มได้หลังจากมีรายการพรรณไม้ในฐานข้อมูลแล้ว
+    // รูปพรรณไม้: สร้างใหม่เลือกไว้ก่อนได้แล้วอัปโหลดตอนกดบันทึก ส่วนแก้ไขอัปโหลดทันทีที่เลือก
     state.photoBusy = false;
     el.photoNewNote.hidden = editing;
-    el.photoManager.hidden = !editing;
+    el.photoManager.hidden = false;
     el.photoInput.value = '';
     el.photoInput.disabled = false;
     el.photoPick.disabled = false;
@@ -745,7 +749,13 @@
         else window.location.hash = '#/plants';
       } else {
         const newPk = result && result.plant ? result.plant.pk : null;
-        showToast('เพิ่มพรรณไม้แล้ว เพิ่มรูปพรรณไม้ต่อได้เลย');
+        const queued = state.pendingPhotos.slice();
+        if (newPk && queued.length) {
+          queued.forEach((item) => { try { URL.revokeObjectURL(item.url); } catch (error) { /* ไม่กระทบการอัปโหลด */ } });
+          state.pendingPhotos = [];
+          state.pendingUpload = { pk: newPk, files: queued.map((item) => item.file) };
+        }
+        showToast(queued.length ? 'เพิ่มพรรณไม้แล้ว กำลังอัปโหลดรูปให้เลย...' : 'เพิ่มพรรณไม้แล้ว เพิ่มรูปพรรณไม้ต่อได้เลย');
         if (newPk) window.location.hash = '#/plant/' + newPk;
         else window.location.hash = '#/plants';
       }
@@ -764,12 +774,37 @@
     return Math.max(1, Math.round(value / 1024)) + ' KB';
   }
 
+  function clearPendingPhotos() {
+    state.pendingPhotos.forEach((item) => {
+      try { URL.revokeObjectURL(item.url); } catch (error) { /* ไม่สำคัญ */ }
+    });
+    state.pendingPhotos = [];
+  }
+
+  function updatePhotoUi() {
+    const editing = !!state.plantPk;
+    const images = editing ? ((findPlant(state.plantPk) || {}).images || []) : [];
+    const pending = state.pendingPhotos.length;
+    const count = editing ? images.length : pending;
+
+    el.photoPick.textContent = editing ? 'อัปโหลดรูป' : 'เลือกรูป';
+    el.photoDropTitle.textContent = editing ? 'ลากรูปมาวางที่นี่ หรือกดปุ่มอัปโหลดรูป' : 'ลากรูปมาวางที่นี่ หรือเลือกรูปจากอุปกรณ์';
+    el.photoHint.textContent = editing
+      ? 'กด “อัปโหลดรูป” แล้วเลือกรูปได้เลย ระบบจะอัปโหลดทันที ส่วนไฟล์ต้นฉบับจะเก็บใน Google Drive แยกโฟลเดอร์ตามรหัสพรรณไม้'
+      : 'ระบบจะย่อรูปเป็น WebP 2 ขนาด และอัปโหลดขึ้น Google Drive ให้อัตโนมัติเมื่อกด “บันทึกและอัปโหลดรูป” ด้านล่าง';
+    el.photoEmpty.textContent = editing ? 'ยังไม่มีรูปสำหรับพรรณไม้นี้' : 'ยังไม่ได้เลือกรูป (ไม่บังคับ)';
+    el.photoEmpty.hidden = count > 0;
+    el.photoCount.hidden = count === 0;
+    el.photoCount.textContent = editing ? count + ' รูป' : count + ' รูป รออัปโหลด';
+
+    el.plantSave.innerHTML = editing
+      ? icon('ai-check') + 'บันทึกการแก้ไข'
+      : icon('ai-check') + (pending ? 'บันทึกและอัปโหลดรูป (' + pending + ')' : 'บันทึกข้อมูล');
+  }
+
   function renderPlantPhotos(plant) {
     const images = (plant && plant.images) || [];
-    el.photoCount.hidden = images.length === 0;
-    el.photoCount.textContent = images.length + ' รูป';
-    el.photoEmpty.hidden = images.length > 0;
-    el.photoGrid.innerHTML = images.map((image) => {
+    let html = images.map((image) => {
       const meta = image.width + ' × ' + image.height + ' px · ' + fmtDate(image.createdAt) + ' · ' + formatBytes(image.sizeBytes);
       return '<figure class="photo-item' + (image.isCover ? ' is-cover' : '') + '">' +
         '<div class="photo-frame"><img src="' + esc(image.thumbUrl) + '" alt="' + esc('รูปพรรณไม้ ' + (plant ? plant.name : '')) + '" decoding="async" width="' + (image.width || 640) + '" height="' + (image.height || 480) + '">' +
@@ -783,6 +818,24 @@
         '</div>' +
       '</figure>';
     }).join('');
+
+    if (!state.plantPk) {
+      html += state.pendingPhotos.map((item) => {
+        const fileName = item.file.name || 'รูปภาพ';
+        return '<figure class="photo-item is-pending">' +
+          '<div class="photo-frame"><img src="' + esc(item.url) + '" alt="' + esc('ตัวอย่างรูป ' + fileName) + '" decoding="async">' +
+            '<span class="photo-pending-badge">รออัปโหลด</span></div>' +
+          '<figcaption><span class="photo-name" title="' + esc(fileName) + '">' + esc(fileName) + '</span>' +
+            '<span class="photo-meta">' + esc(formatBytes(item.file.size)) + ' · จะอัปโหลดเมื่อกดบันทึก</span></figcaption>' +
+          '<div class="photo-actions">' +
+            '<button class="btn btn-ghost btn-xs btn-photo-delete" type="button" data-pending-remove="' + esc(item.id) + '"' + (state.photoBusy ? ' disabled' : '') + '>เอาออกจากรายการ</button>' +
+          '</div>' +
+        '</figure>';
+      }).join('');
+    }
+
+    el.photoGrid.innerHTML = html;
+    updatePhotoUi();
   }
 
   function clearPhotoError() {
@@ -878,6 +931,50 @@
     return { thumbBlob, fullBlob, width: sw, height: sh };
   }
 
+  function isSupportedPhotoFile(file) {
+    return /^image\//i.test(file.type || '') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name || '');
+  }
+
+  function stagePhotoFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    clearPhotoError();
+    const errors = [];
+    let added = 0;
+    files.forEach((file) => {
+      const fileName = file.name || 'ไฟล์';
+      if (!isSupportedPhotoFile(file)) {
+        errors.push('“' + fileName + '”: ไม่ใช่ไฟล์รูปภาพที่รองรับ');
+        return;
+      }
+      if (!file.size) {
+        errors.push('“' + fileName + '”: ไฟล์รูปว่างเปล่า');
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        errors.push('“' + fileName + '”: ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 20 MB');
+        return;
+      }
+      state.photoSeq += 1;
+      state.pendingPhotos.push({ id: 'pending-' + state.photoSeq, file, url: URL.createObjectURL(file) });
+      added += 1;
+    });
+    if (added) {
+      renderPlantPhotos(null);
+      showToast('เลือกรูปไว้ ' + state.pendingPhotos.length + ' รูปแล้ว จะอัปโหลดให้เมื่อกดบันทึก');
+    }
+    if (errors.length) showPhotoError('บางรูปใช้ไม่ได้: ' + errors.join(' | '));
+  }
+
+  function removePendingPhoto(id) {
+    const index = state.pendingPhotos.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    try { URL.revokeObjectURL(state.pendingPhotos[index].url); } catch (error) { /* ไม่สำคัญ */ }
+    state.pendingPhotos.splice(index, 1);
+    clearPhotoError();
+    renderPlantPhotos(null);
+  }
+
   async function uploadPhotoFiles(fileList) {
     if (state.photoBusy) return;
     const pk = state.plantPk;
@@ -895,7 +992,7 @@
       const file = files[i];
       try {
         if (state.plantPk !== pk) throw new Error('หน้าจอเปลี่ยนเป็นรายการอื่นแล้ว');
-        if (!/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name || '')) {
+        if (!isSupportedPhotoFile(file)) {
           throw new Error('ไม่ใช่ไฟล์รูปภาพที่รองรับ');
         }
         if (file.size > 20 * 1024 * 1024) throw new Error('ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 20 MB');
@@ -1263,6 +1360,11 @@
       const ok = openPlantForm(route === 'plant-edit' ? arg : null);
       if (!ok) return;
       showView('view-plant-form');
+      if (route === 'plant-edit' && state.pendingUpload && String(state.pendingUpload.pk) === String(arg)) {
+        const queued = state.pendingUpload;
+        state.pendingUpload = null;
+        uploadPhotoFiles(queued.files);
+      }
     } else if (route === 'users') {
       title = 'ผู้ใช้งาน';
       renderUsers();
@@ -1369,7 +1471,9 @@
     el.photoInput.addEventListener('change', () => {
       const files = Array.from(el.photoInput.files || []);
       el.photoInput.value = '';
-      if (files.length) uploadPhotoFiles(files);
+      if (!files.length) return;
+      if (state.plantPk) uploadPhotoFiles(files);
+      else stagePhotoFiles(files);
     });
     ['dragenter', 'dragover'].forEach((type) => {
       el.photoDrop.addEventListener(type, (event) => {
@@ -1385,9 +1489,16 @@
       el.photoDrop.classList.remove('is-dragover');
       if (state.photoBusy) return;
       const files = event.dataTransfer && event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
-      if (files.length) uploadPhotoFiles(files);
+      if (!files.length) return;
+      if (state.plantPk) uploadPhotoFiles(files);
+      else stagePhotoFiles(files);
     });
     el.photoGrid.addEventListener('click', (event) => {
+      const removePendingButton = event.target.closest('[data-pending-remove]');
+      if (removePendingButton) {
+        removePendingPhoto(removePendingButton.getAttribute('data-pending-remove'));
+        return;
+      }
       const coverButton = event.target.closest('[data-photo-cover]');
       if (coverButton) {
         setCoverPhoto(coverButton.getAttribute('data-photo-cover'));
@@ -1424,6 +1535,11 @@
     });
     window.addEventListener('resize', () => {
       if (window.innerWidth > 1024 && el.appView.classList.contains('is-sidebar-open')) closeSidebar();
+    });
+    window.addEventListener('beforeunload', (event) => {
+      if (!state.pendingPhotos.length) return;
+      event.preventDefault();
+      event.returnValue = '';
     });
   }
 

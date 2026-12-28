@@ -2163,26 +2163,51 @@ dialog::backdrop { background: rgba(6, 22, 16, 0.8); -webkit-backdrop-filter: bl
   .toast { border-radius: 16px; width: max-content; }
 }
 
-/* ---------- plant photos: cards + detail gallery ---------- */
+/* ---------- plant photos: small framed cards + detail gallery ---------- */
 
-.plant-card-media {
+.plant-card-photo {
   display: block;
   flex: none;
-  margin: -1.25rem -1.3rem 1rem;
+  width: 112px;
   aspect-ratio: 4 / 3;
+  margin: 0 0 0.7rem;
   overflow: hidden;
+  border: 1.5px solid rgba(193, 147, 61, 0.55);
+  border-radius: 12px;
   background: var(--sage-pale);
+  box-shadow: 0 2px 8px rgba(16, 52, 40, 0.06);
 }
-.plant-card-media img {
+.plant-card-photo.has-photo { border-color: rgba(193, 147, 61, 0.82); }
+.plant-card-photo img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
   transition: transform 0.55s var(--ease);
 }
-.plant-card:hover .plant-card-media img,
-.plant-card:focus-visible .plant-card-media img { transform: scale(1.045); }
-.plant-card.has-photo { min-height: 0; }
+.plant-card:hover .plant-card-photo img,
+.plant-card:focus-visible .plant-card-photo img { transform: scale(1.06); }
+
+.feature-photo {
+  display: block;
+  width: 112px;
+  aspect-ratio: 4 / 3;
+  margin: 0 0 0.7rem;
+  overflow: hidden;
+  border: 1.5px solid rgba(193, 147, 61, 0.55);
+  border-radius: 12px;
+  background: var(--sage-pale);
+  box-shadow: 0 2px 8px rgba(16, 52, 40, 0.06);
+}
+.feature-photo.has-photo { border-color: rgba(193, 147, 61, 0.82); }
+.feature-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.55s var(--ease);
+}
+.plant-feature:hover .feature-photo img { transform: scale(1.05); }
 
 .dialog-gallery { display: grid; gap: 8px; margin: 0 0 1.1rem; }
 .dialog-photo-main {

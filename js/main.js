@@ -228,4 +228,41 @@
         /* คงตัวเลขเดิมในหน้าเว็บหากเรียกข้อมูลไม่สำเร็จ */
       });
   }
+
+  /* ---------- small framed photos on featured plants (home page) ---------- */
+  var featuredPhotoSlots = doc.querySelectorAll('[data-featured-photo]');
+  if (featuredPhotoSlots.length && window.fetch) {
+    window.fetch('/api/plants', { headers: { Accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error('plants ' + response.status);
+        return response.json();
+      })
+      .then(function (payload) {
+        var plants = (payload && payload.plants) || [];
+        Array.prototype.forEach.call(featuredPhotoSlots, function (slot) {
+          var code = slot.getAttribute('data-featured-photo');
+          var plant = null;
+          for (var i = 0; i < plants.length; i += 1) {
+            if (plants[i] && plants[i].code === code) { plant = plants[i]; break; }
+          }
+          var image = plant && plant.images && plant.images.length ? plant.images[0] : null;
+          if (!image || !image.thumbUrl) return;
+          var img = doc.createElement('img');
+          img.src = image.thumbUrl;
+          img.alt = 'รูปพรรณไม้ ' + (plant.name || slot.getAttribute('data-featured-name') || '');
+          img.width = 112;
+          img.height = 84;
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          slot.appendChild(img);
+          slot.classList.add('has-photo');
+          slot.setAttribute('role', 'img');
+          slot.setAttribute('aria-label', img.alt);
+          slot.removeAttribute('aria-hidden');
+        });
+      })
+      .catch(function () {
+        /* ไม่มีรูปหรือเรียกข้อมูลไม่ได้: คงกรอบว่างไว้ตามเดิม */
+      });
+  }
 })();

@@ -328,12 +328,12 @@
       (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '');
     var traits = plant.traits ? esc(plant.traits) : 'ไม่มีข้อมูลลักษณะเด่นของพืชในทะเบียน';
     var cover = plant.images && plant.images.length ? plant.images[0] : null;
-    var media = cover
-      ? '<span class="plant-card-media"><img src="' + escAttr(cover.thumbUrl) + '" alt="" loading="lazy" decoding="async" width="640" height="480"></span>'
-      : '';
-    return '<button class="plant-card' + (cover ? ' has-photo' : '') + '" type="button" data-plant-id="' + escAttr(plant.id) + '" aria-label="ดูรายละเอียด ' + escAttr(plant.name) + ' ' + escAttr(plant.scientificName || '') + '">' +
-      media +
+    var photoSlot = '<span class="plant-card-photo' + (cover ? ' has-photo' : '') + '" aria-hidden="true">' +
+      (cover ? '<img src="' + escAttr(cover.thumbUrl) + '" alt="" loading="lazy" decoding="async" width="640" height="480">' : '') +
+      '</span>';
+    return '<button class="plant-card" type="button" data-plant-id="' + escAttr(plant.id) + '" aria-label="ดูรายละเอียด ' + escAttr(plant.name) + ' ' + escAttr(plant.scientificName || '') + '">' +
       '<span class="plant-card-top">' + tags + '<span class="plant-code">รหัส ' + esc(shortCode) + '</span></span>' +
+      photoSlot +
       '<span class="plant-name">' + esc(plant.name) + '</span>' +
       '<span class="plant-sci">' + esc(plant.scientificName || 'ไม่ระบุชื่อวิทยาศาสตร์') + '</span>' +
       '<span class="plant-family">' + esc(plant.family || 'ไม่ระบุวงศ์') + '</span>' +
