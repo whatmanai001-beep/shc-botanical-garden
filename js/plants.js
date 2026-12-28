@@ -593,7 +593,7 @@
 
     html += '<div class="dialog-actions">' +
       '<button class="btn btn-primary btn-sm" type="button" data-copy-link><svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>คัดลอกลิงก์รายการนี้</button>' +
-      '<a class="btn btn-ghost btn-sm" href="index.html#map"><svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg>ดูแผนผังสวน</a>' +
+      '<a class="btn btn-ghost btn-sm" href="/#map"><svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg>ดูแผนผังสวน</a>' +
       '</div>' +
       '<p class="dialog-note">ข้อมูลจากทะเบียนพรรณไม้ ปีการศึกษา 2557 ของโรงเรียนพระหฤทัยคอนแวนต์ · ข้อความและชื่อวิทยาศาสตร์คงตามต้นฉบับในทะเบียน</p>';
 
