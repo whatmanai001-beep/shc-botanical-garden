@@ -1,22 +1,25 @@
 /* ==========================================================================
    ฐานข้อมูลพรรณไม้ · plants.js
    Pure JavaScript search, filters, URL state and detail dialog.
-   Data: window.GARDEN_DATA (created from the school registry, see README.md)
+   Data: /api/plants (Cloudflare D1), with window.GARDEN_DATA as offline fallback
    ========================================================================== */
 (function () {
   'use strict';
 
-  var data = window.GARDEN_DATA;
   var grid = document.getElementById('plants-grid');
-  if (!data || !grid) return;
+  if (!grid) return;
 
   var UI = window.GardenUI || {
     showToast: function () {},
     syncModalState: function () {}
   };
 
-  var plants = data.plants;
-  var meta = data.meta;
+  var plants = [];
+  var meta = { habitGroups: [], firstYearCounts: {} };
+  var searchIndex = [];
+  var byId = new Map();
+  var familyCounts = new Map();
+  var familyNames = [];
   var collator = new Intl.Collator('th');
   var root = document.documentElement;
 
@@ -88,30 +91,37 @@
     return match ? parseInt(match[1], 10) : 99999;
   }
 
-  var searchIndex = plants.map(function (plant) {
-    return norm([
-      plant.name,
-      plant.localNames,
-      plant.scientificName,
-      plant.family,
-      plant.habit,
-      plant.traits,
-      plant.location,
-      plant.code
-    ].join(' '));
-  });
+  function initData(payload) {
+    plants = Array.isArray(payload && payload.plants) ? payload.plants : [];
+    meta = (payload && payload.meta) || {};
+    if (!Array.isArray(meta.habitGroups)) meta.habitGroups = [];
+    if (!meta.firstYearCounts || typeof meta.firstYearCounts !== 'object') meta.firstYearCounts = {};
 
-  var byId = new Map();
-  plants.forEach(function (plant) { byId.set(plant.id, plant); });
+    searchIndex = plants.map(function (plant) {
+      return norm([
+        plant.name,
+        plant.localNames,
+        plant.scientificName,
+        plant.family,
+        plant.habit,
+        plant.traits,
+        plant.location,
+        plant.code
+      ].join(' '));
+    });
 
-  var familyCounts = new Map();
-  plants.forEach(function (plant) {
-    if (!plant.family) return;
-    familyCounts.set(plant.family, (familyCounts.get(plant.family) || 0) + 1);
-  });
-  var familyNames = Array.from(familyCounts.keys()).sort(function (a, b) {
-    return collator.compare(a, b);
-  });
+    byId = new Map();
+    plants.forEach(function (plant) { byId.set(plant.id, plant); });
+
+    familyCounts = new Map();
+    plants.forEach(function (plant) {
+      if (!plant.family) return;
+      familyCounts.set(plant.family, (familyCounts.get(plant.family) || 0) + 1);
+    });
+    familyNames = Array.from(familyCounts.keys()).sort(function (a, b) {
+      return collator.compare(a, b);
+    });
+  }
 
   /* ---------- build sidebar controls ---------- */
 
@@ -716,15 +726,35 @@
 
   /* ---------- boot ---------- */
 
-  buildControls();
-  readURL();
-  syncControls();
+  function start(payload) {
+    initData(payload);
+    buildControls();
+    readURL();
+    syncControls();
+    render();
+    if (state.id) {
+      openPlant(state.id, true);
+    }
+  }
+
+  function loadData() {
+    if (!window.fetch) return Promise.reject(new Error('fetch unavailable'));
+    return window.fetch('/api/plants', { headers: { Accept: 'application/json' } }).then(function (response) {
+      if (!response.ok) throw new Error('API ' + response.status);
+      return response.json();
+    });
+  }
+
   bindFilterEvents();
   bindDrawerEvents();
   bindDialogEvents();
-  render();
 
-  if (state.id) {
-    openPlant(state.id, true);
-  }
+  loadData().then(start).catch(function () {
+    if (window.GARDEN_DATA) {
+      start(window.GARDEN_DATA);
+    } else {
+      el.count.textContent = 'โหลดข้อมูลพรรณไม้ไม่สำเร็จ กรุณารีเฟรชหน้าอีกครั้ง';
+      el.empty.hidden = false;
+    }
+  });
 })();

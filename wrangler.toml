@@ -1,0 +1,9 @@
+name = "shc-botanical-garden"
+account_id = "405311ae50b6546c254ca4ad1d041f85"
+compatibility_date = "2026-12-28"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shc-garden-db"
+database_id = "ae64410e-b4ae-49ba-bae7-a17f5de2589a"

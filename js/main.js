@@ -173,4 +173,59 @@
       lastTrigger = null;
     });
   }
+
+  /* ---------- live registry totals on the home page ---------- */
+  var statNodes = doc.querySelectorAll('[data-stat], [data-stat-text], [data-group-count], [data-stat-meta], [data-stat-range]');
+  if (statNodes.length && window.fetch) {
+    window.fetch('/api/stats', { headers: { Accept: 'application/json' } })
+      .then(function (response) {
+        if (!response.ok) throw new Error('stats ' + response.status);
+        return response.json();
+      })
+      .then(function (payload) {
+        var meta = payload && payload.meta;
+        if (!meta || typeof meta.records !== 'number') return;
+        var records = meta.records;
+        var families = meta.families || 0;
+        var introduced = meta.introducedRecords || 0;
+        var years = meta.yearsTracked || 0;
+
+        var setAll = function (selector, value) {
+          Array.prototype.forEach.call(doc.querySelectorAll(selector), function (node) {
+            node.textContent = value;
+          });
+        };
+        setAll('[data-stat="records"]', String(records));
+        setAll('[data-stat="families"]', String(families));
+        setAll('[data-stat="introduced"]', String(introduced));
+        setAll('[data-stat="years"]', String(years));
+        setAll('[data-stat-text="records-families"]', records + ' รายการ ใน ' + families + ' วงศ์');
+        if (meta.yearRange) {
+          setAll('[data-stat-range]', 'ต่อเนื่อง ' + meta.yearRange);
+        }
+
+        var groupCounts = {};
+        (meta.habitGroups || []).forEach(function (group) {
+          groupCounts[group.key] = group.count;
+        });
+        Array.prototype.forEach.call(doc.querySelectorAll('[data-group-count]'), function (node) {
+          var key = node.getAttribute('data-group-count');
+          if (Object.prototype.hasOwnProperty.call(groupCounts, key)) {
+            node.textContent = String(groupCounts[key]);
+          }
+        });
+
+        var description = doc.querySelector('[data-stat-meta="description"]');
+        if (description) {
+          description.setAttribute('content', 'สวนพฤกษศาสตร์โรงเรียนพระหฤทัยคอนแวนต์ แหล่งเรียนรู้พรรณไม้ที่มีชีวิต ค้นหาทะเบียนพรรณไม้ ' + records + ' รายการ ปีการศึกษา 2557 พร้อมแผนผังสวนและเรื่องราวกิจกรรมของโรงเรียน');
+        }
+        var ogDescription = doc.querySelector('[data-stat-meta="og"]');
+        if (ogDescription) {
+          ogDescription.setAttribute('content', 'แหล่งเรียนรู้ที่มีชีวิตในบริเวณโรงเรียนพระหฤทัยคอนแวนต์ สำรวจพรรณไม้ ' + records + ' รายการ จากทะเบียนพรรณไม้ปี 2557');
+        }
+      })
+      .catch(function () {
+        /* คงตัวเลขเดิมในหน้าเว็บหากเรียกข้อมูลไม่สำเร็จ */
+      });
+  }
 })();
