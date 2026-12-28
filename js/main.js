@@ -239,12 +239,15 @@
       })
       .then(function (payload) {
         var plants = (payload && payload.plants) || [];
-        Array.prototype.forEach.call(featuredPhotoSlots, function (slot) {
-          var code = slot.getAttribute('data-featured-photo');
-          var plant = null;
+        var labels = { seen: 'พบเห็น', not_seen: 'ไม่พบเห็น', unknown: 'ไม่ทราบสถานะ' };
+        function featuredPlant(code) {
           for (var i = 0; i < plants.length; i += 1) {
-            if (plants[i] && plants[i].code === code) { plant = plants[i]; break; }
+            if (plants[i] && plants[i].code === code) return plants[i];
           }
+          return null;
+        }
+        Array.prototype.forEach.call(featuredPhotoSlots, function (slot) {
+          var plant = featuredPlant(slot.getAttribute('data-featured-photo'));
           var image = plant && plant.images && plant.images.length ? plant.images[0] : null;
           if (!image || !image.thumbUrl) return;
           var img = doc.createElement('img');
@@ -259,6 +262,12 @@
           slot.setAttribute('role', 'img');
           slot.setAttribute('aria-label', img.alt);
           slot.removeAttribute('aria-hidden');
+        });
+        Array.prototype.forEach.call(doc.querySelectorAll('[data-featured-status]'), function (pill) {
+          var plant = featuredPlant(pill.getAttribute('data-featured-status'));
+          var status = plant && labels[plant.status] ? plant.status : 'unknown';
+          pill.textContent = labels[status];
+          pill.className = 'status-pill status-pill--' + status.replace('_', '-');
         });
       })
       .catch(function () {

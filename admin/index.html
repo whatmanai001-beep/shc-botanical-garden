@@ -340,6 +340,16 @@
                 <input id="pf-year" name="firstYear" type="number" inputmode="numeric" min="2475" max="2600" step="1" required placeholder="2557">
                 <p class="field-error" data-error-for="firstYear" hidden></p>
               </div>
+              <div class="field">
+                <label class="field-label" for="pf-status">สถานะการพบเห็น</label>
+                <select id="pf-status" name="status">
+                  <option value="unknown">ไม่ทราบสถานะ</option>
+                  <option value="seen">พบเห็น</option>
+                  <option value="not_seen">ไม่พบเห็น</option>
+                </select>
+                <p class="field-hint">พบเห็นแสดงสีเขียว · ไม่พบเห็นแสดงสีแดง · ค่าเริ่มต้นคือไม่ทราบสถานะ</p>
+                <p class="field-error" data-error-for="status" hidden></p>
+              </div>
               <div class="field field--full">
                 <label class="check-card" for="pf-introduced">
                   <input id="pf-introduced" name="introduced" type="checkbox">

@@ -19,6 +19,12 @@
     update: { icon: 'ai-edit', cls: 'update', verb: 'แก้ไขพรรณไม้' },
     delete: { icon: 'ai-trash', cls: 'delete', verb: 'ลบพรรณไม้' }
   };
+  const STATUS_LABELS = { seen: 'พบเห็น', not_seen: 'ไม่พบเห็น', unknown: 'ไม่ทราบสถานะ' };
+  const STATUS_BADGE = { seen: 'badge--ok', not_seen: 'badge--rose', unknown: 'badge--muted' };
+
+  function plantStatus(plant) {
+    return plant && STATUS_LABELS[plant.status] ? plant.status : 'unknown';
+  }
 
   const state = {
     me: null,
@@ -497,7 +503,8 @@
       if (!tokens.length) return true;
       const haystack = norm([
         plant.code, plant.name, plant.localNames, plant.scientificName,
-        plant.family, plant.habitGroup, plant.habit, plant.location
+        plant.family, plant.habitGroup, plant.habit, plant.location,
+        STATUS_LABELS[plantStatus(plant)]
       ].join(' '));
       return tokens.every((token) => haystack.indexOf(token) !== -1);
     }).sort((a, b) => (codeNumber(a.code) - codeNumber(b.code)) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || (a.pk - b.pk));
@@ -525,6 +532,7 @@
           (plant.scientificName ? '<small class="sci-name">' + esc(plant.scientificName) + '</small>' : '') +
           '<span class="cell-code">' + esc(plant.code) + '</span></td>' +
         '<td><span class="badge-group"><span class="badge">' + esc(plant.habitGroup) + '</span>' +
+          '<span class="badge ' + STATUS_BADGE[plantStatus(plant)] + '">' + STATUS_LABELS[plantStatus(plant)] + '</span>' +
           (plant.introduced ? '<span class="badge badge--gold">ต่างประเทศ</span>' : '') + '</span></td>' +
         '<td class="col-optional cell-family">' + esc(plant.family || '—') + '</td>' +
         '<td class="col-optional cell-year">' + (plant.firstYear ? 'พ.ศ. ' + esc(String(plant.firstYear)) : '—') + '</td>' +
@@ -672,9 +680,11 @@
       f.location.value = plant.location || '';
       f.firstYear.value = plant.firstYear || 2557;
       f.introduced.checked = !!plant.introduced;
+      f.status.value = plantStatus(plant);
     } else {
       f.firstYear.value = 2557;
       f.habitGroup.value = '';
+      f.status.value = 'unknown';
       f.code.placeholder = 'เช่น ' + suggestNextCode();
     }
     // รูปพรรณไม้: สร้างใหม่เลือกไว้ก่อนได้แล้วอัปโหลดตอนกดบันทึก ส่วนแก้ไขอัปโหลดทันทีที่เลือก
@@ -705,7 +715,8 @@
       traits: f.traits.value,
       location: f.location.value,
       firstYear: f.firstYear.value.trim(),
-      introduced: f.introduced.checked
+      introduced: f.introduced.checked,
+      status: f.status.value
     };
   }
 

@@ -22,6 +22,17 @@
   var familyNames = [];
   var collator = new Intl.Collator('th');
   var root = document.documentElement;
+  var STATUS_ORDER = ['seen', 'not_seen', 'unknown'];
+  var STATUS_LABELS = { seen: 'พบเห็น', not_seen: 'ไม่พบเห็น', unknown: 'ไม่ทราบสถานะ' };
+
+  function statusOf(plant) {
+    return plant && STATUS_LABELS[plant.status] ? plant.status : 'unknown';
+  }
+
+  function statusPill(status) {
+    var key = STATUS_LABELS[status] ? status : 'unknown';
+    return '<span class="status-pill status-pill--' + key.replace('_', '-') + '">' + STATUS_LABELS[key] + '</span>';
+  }
 
   var el = {
     grid: grid,
@@ -33,6 +44,7 @@
     loadNote: document.getElementById('load-more-note'),
     searchInput: document.getElementById('search-input'),
     searchClear: document.getElementById('search-clear'),
+    statusOptions: document.getElementById('status-options'),
     habitOptions: document.getElementById('habit-options'),
     habitTotal: document.getElementById('habit-total'),
     familySelect: document.getElementById('family-select'),
@@ -55,6 +67,7 @@
 
   var state = {
     q: '',
+    status: '',
     group: '',
     family: '',
     loc: '',
@@ -97,6 +110,13 @@
     if (!Array.isArray(meta.habitGroups)) meta.habitGroups = [];
     if (!meta.firstYearCounts || typeof meta.firstYearCounts !== 'object') meta.firstYearCounts = {};
 
+    var statusCounts = { seen: 0, not_seen: 0, unknown: 0 };
+    plants.forEach(function (plant) {
+      plant.status = statusOf(plant);
+      statusCounts[plant.status] += 1;
+    });
+    meta.statusCounts = statusCounts;
+
     searchIndex = plants.map(function (plant) {
       return norm([
         plant.name,
@@ -126,6 +146,12 @@
   /* ---------- build sidebar controls ---------- */
 
   function buildControls() {
+    var statusHtml = '<label class="filter-radio"><input type="radio" name="status" value="" checked><span>ทุกสถานะ</span><span class="count">' + plants.length + '</span></label>';
+    STATUS_ORDER.forEach(function (key) {
+      statusHtml += '<label class="filter-radio"><input type="radio" name="status" value="' + key + '"><span>' + STATUS_LABELS[key] + '</span><span class="count">' + (meta.statusCounts[key] || 0) + '</span></label>';
+    });
+    el.statusOptions.innerHTML = statusHtml;
+
     var habitHtml = '<label class="filter-radio"><input type="radio" name="habit" value="" checked><span>ทั้งหมด</span><span class="count">' + plants.length + '</span></label>';
     meta.habitGroups.forEach(function (group) {
       habitHtml += '<label class="filter-radio"><input type="radio" name="habit" value="' + escAttr(group.key) + '"><span>' + esc(group.label) + '</span><span class="count">' + group.count + '</span></label>';
@@ -170,6 +196,8 @@
   function readURL() {
     var params = new URLSearchParams(window.location.search);
     state.q = params.get('q') || '';
+    state.status = params.get('status') || '';
+    if (STATUS_ORDER.indexOf(state.status) === -1) state.status = '';
     state.group = params.get('group') || '';
     if (!meta.habitGroups.some(function (group) { return group.key === state.group; })) state.group = '';
     state.family = params.get('family') || '';
@@ -187,6 +215,7 @@
   function buildParams(includeId) {
     var params = new URLSearchParams();
     if (state.q.trim()) params.set('q', state.q.trim());
+    if (state.status) params.set('status', state.status);
     if (state.group) params.set('group', state.group);
     if (state.family) params.set('family', state.family);
     if (state.loc.trim()) params.set('loc', state.loc.trim());
@@ -219,6 +248,7 @@
 
   function activeFilterCount() {
     var count = 0;
+    if (state.status) count += 1;
     if (state.group) count += 1;
     if (state.family) count += 1;
     if (state.loc.trim()) count += 1;
@@ -237,6 +267,10 @@
   function syncControls() {
     el.searchInput.value = state.q;
     el.searchClear.classList.toggle('is-visible', state.q.length > 0);
+    var statusRadios = el.statusOptions.querySelectorAll('input[name="status"]');
+    Array.prototype.forEach.call(statusRadios, function (radio) {
+      radio.checked = radio.value === state.status;
+    });
     var radios = el.habitOptions.querySelectorAll('input[name="habit"]');
     Array.prototype.forEach.call(radios, function (radio) {
       radio.checked = radio.value === state.group;
@@ -311,6 +345,7 @@
         }
         if (!matchesAll) continue;
       }
+      if (state.status && statusOf(plant) !== state.status) continue;
       if (state.group && plant.habitGroup !== state.group) continue;
       if (state.family && plant.family !== state.family) continue;
       if (locQuery && norm(plant.location).indexOf(locQuery) === -1) continue;
@@ -324,8 +359,10 @@
 
   function cardHTML(plant) {
     var shortCode = plant.code.replace(/^7-10110-003-/, '-');
+    var status = statusOf(plant);
     var tags = '<span class="tag">' + esc(plant.habitGroup) + '</span>' +
-      (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '');
+      (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '') +
+      statusPill(status);
     var traits = plant.traits ? esc(plant.traits) : 'ไม่มีข้อมูลลักษณะเด่นของพืชในทะเบียน';
     var cover = plant.images && plant.images.length ? plant.images[0] : null;
     var photoSlot = '<span class="plant-card-photo' + (cover ? ' has-photo' : '') + '" aria-hidden="true">' +
@@ -333,10 +370,14 @@
       '</span>';
     return '<button class="plant-card" type="button" data-plant-id="' + escAttr(plant.id) + '" aria-label="ดูรายละเอียด ' + escAttr(plant.name) + ' ' + escAttr(plant.scientificName || '') + '">' +
       '<span class="plant-card-top">' + tags + '<span class="plant-code">รหัส ' + esc(shortCode) + '</span></span>' +
-      photoSlot +
-      '<span class="plant-name">' + esc(plant.name) + '</span>' +
-      '<span class="plant-sci">' + esc(plant.scientificName || 'ไม่ระบุชื่อวิทยาศาสตร์') + '</span>' +
-      '<span class="plant-family">' + esc(plant.family || 'ไม่ระบุวงศ์') + '</span>' +
+      '<span class="plant-card-body">' +
+        '<span class="plant-card-info">' +
+          '<span class="plant-name">' + esc(plant.name) + '</span>' +
+          '<span class="plant-sci">' + esc(plant.scientificName || 'ไม่ระบุชื่อวิทยาศาสตร์') + '</span>' +
+          '<span class="plant-family">' + esc(plant.family || 'ไม่ระบุวงศ์') + '</span>' +
+        '</span>' +
+        photoSlot +
+      '</span>' +
       '<span class="plant-traits">' + traits + '</span>' +
       '<span class="plant-meta">' +
         '<span class="plant-meta-row"><svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg><span>' + esc(plant.location || 'ไม่ระบุบริเวณที่พบ') + '</span></span>' +
@@ -350,6 +391,7 @@
     function add(key, label) {
       chips.push('<button class="chip" type="button" data-clear="' + key + '">' + esc(label) + ' <span class="x" aria-hidden="true">×</span></button>');
     }
+    if (state.status) add('status', 'สถานะ: ' + STATUS_LABELS[state.status]);
     if (state.group) add('group', 'กลุ่มพืช: ' + state.group);
     if (state.family) add('family', 'วงศ์: ' + state.family);
     if (state.loc.trim()) add('loc', 'บริเวณที่พบ: ' + state.loc.trim());
@@ -393,6 +435,7 @@
   /* ---------- changing filters ---------- */
 
   function clearFilters(includeQuery) {
+    state.status = '';
     state.group = '';
     state.family = '';
     state.loc = '';
@@ -405,6 +448,7 @@
   }
 
   function clearChip(key) {
+    if (key === 'status') state.status = '';
     if (key === 'group') state.group = '';
     if (key === 'family') state.family = '';
     if (key === 'loc') state.loc = '';
@@ -419,6 +463,14 @@
   var locationTimer = null;
 
   function bindFilterEvents() {
+    el.statusOptions.addEventListener('change', function (event) {
+      if (event.target && event.target.name === 'status') {
+        state.status = event.target.value;
+        state.limit = 24;
+        applyChange();
+      }
+    });
+
     el.habitOptions.addEventListener('change', function (event) {
       if (event.target && event.target.name === 'habit') {
         state.group = event.target.value;
@@ -619,6 +671,7 @@
 
     var html = '' +
       '<div class="dialog-kicker">' +
+        statusPill(statusOf(plant)) +
         '<span class="tag">' + esc(plant.habitGroup) + '</span>' +
         (plant.introduced ? '<span class="tag tag--gold">มาจากต่างประเทศ</span>' : '') +
         '<span class="tag">' + esc(plant.family || 'ไม่ระบุวงศ์') + '</span>' +

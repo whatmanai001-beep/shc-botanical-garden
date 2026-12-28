@@ -15,6 +15,14 @@ const GROUPS = [
   'อื่น ๆ'
 ];
 
+const PLANT_STATUSES = ['seen', 'not_seen', 'unknown'];
+const DEFAULT_PLANT_STATUS = 'unknown';
+
+function normalizePlantStatus(value) {
+  const key = String(value == null ? '' : value).trim();
+  return PLANT_STATUSES.indexOf(key) !== -1 ? key : DEFAULT_PLANT_STATUS;
+}
+
 const COOKIE_NAME = '__Host-shc_admin';
 const SESSION_DAYS = 7;
 const PBKDF2_ITERATIONS = 100000;
@@ -45,6 +53,7 @@ const FIELD_LABELS = {
   location: 'บริเวณที่พบ',
   firstYear: 'ปีที่พบครั้งแรก',
   introduced: 'มาจากต่างประเทศ',
+  status: 'สถานะการพบเห็น',
   photos: 'รูปพรรณไม้'
 };
 
@@ -389,6 +398,7 @@ function publicPlant(row, images) {
     location: row.location || '',
     firstYear: Number(row.first_year),
     introduced: !!row.introduced,
+    status: normalizePlantStatus(row.status),
     hasTraits: !!row.traits,
     hasLocation: !!row.location,
     sciMissing: !row.scientific_name,
@@ -440,6 +450,7 @@ function buildMeta(rows) {
   const locationCounts = new Map();
   const groupCounts = new Map();
   const firstYearCounts = {};
+  const statusCounts = { seen: 0, not_seen: 0, unknown: 0 };
   const scientific = new Set();
   let introducedRecords = 0;
 
@@ -448,10 +459,12 @@ function buildMeta(rows) {
     const location = (row.location || '').trim();
     const group = GROUPS.indexOf(row.habit_group) !== -1 ? row.habit_group : 'อื่น ๆ';
     const year = String(Number(row.first_year));
+    const status = normalizePlantStatus(row.status);
     if (family) familyCounts.set(family, (familyCounts.get(family) || 0) + 1);
     if (location) locationCounts.set(location, (locationCounts.get(location) || 0) + 1);
     groupCounts.set(group, (groupCounts.get(group) || 0) + 1);
     firstYearCounts[year] = (firstYearCounts[year] || 0) + 1;
+    statusCounts[status] += 1;
     if (row.introduced) introducedRecords += 1;
     const sci = (row.scientific_name || '').trim().replace(/\s+/g, ' ').toLowerCase();
     if (sci) scientific.add(sci);
@@ -477,13 +490,14 @@ function buildMeta(rows) {
     yearRange,
     habitGroups: GROUPS.filter((group) => (groupCounts.get(group) || 0) > 0)
       .map((group) => ({ key: group, label: group, count: groupCounts.get(group) })),
+    statusCounts,
     topFamilies: topCounts(familyCounts, 12),
     topLocations: topCounts(locationCounts, 10),
     firstYearCounts
   };
 }
 
-function normalizePlantInput(body) {
+function normalizePlantInput(body, fallbackStatus) {
   const data = {};
 
   PLANT_FIELDS.forEach(([key, label, max, required]) => {
@@ -512,6 +526,15 @@ function normalizePlantInput(body) {
 
   const introduced = body.introduced;
   data.introduced = (introduced === true || introduced === 1 || introduced === '1' || introduced === 'true' || introduced === 'on') ? 1 : 0;
+
+  const rawStatus = body.status == null ? '' : String(body.status).trim();
+  if (!rawStatus) {
+    data.status = normalizePlantStatus(fallbackStatus);
+  } else if (PLANT_STATUSES.indexOf(rawStatus) === -1) {
+    throw new HttpError(400, 'กรุณาเลือกสถานะการพบเห็นจากรายการ', 'status');
+  } else {
+    data.status = rawStatus;
+  }
   return data;
 }
 
@@ -544,7 +567,7 @@ async function handlePublicPlants(context) {
 
 async function handlePublicStats(context) {
   const rows = await context.env.DB.prepare(
-    'SELECT family, location, habit_group, first_year, introduced, scientific_name FROM plants'
+    'SELECT family, location, habit_group, first_year, introduced, scientific_name, status FROM plants'
   ).all();
   return json({ meta: buildMeta(rows.results || []) });
 }
@@ -559,7 +582,7 @@ async function handleAdminPlants(context) {
 async function handleCreatePlant(context) {
   const { request, env } = context;
   const auth = await requireUser(context, ['admin', 'editor']);
-  const data = normalizePlantInput(await readJson(request));
+  const data = normalizePlantInput(await readJson(request), DEFAULT_PLANT_STATUS);
   const existing = await env.DB.prepare('SELECT pk FROM plants WHERE code = ?').bind(data.code).first();
   if (existing) throw new HttpError(409, 'รหัสพรรณไม้นี้มีอยู่ในทะเบียนแล้ว กรุณาตรวจสอบหรือใช้รหัสอื่น', 'code');
 
@@ -567,11 +590,11 @@ async function handleCreatePlant(context) {
   const result = await env.DB.prepare(
     `INSERT INTO plants
        (code, name, local_names, scientific_name, family, habit, habit_group, traits, location,
-        first_year, introduced, created_at, updated_at, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        first_year, introduced, status, created_at, updated_at, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     data.code, data.name, data.localNames, data.scientificName, data.family, data.habit,
-    data.habitGroup, data.traits, data.location, data.firstYear, data.introduced,
+    data.habitGroup, data.traits, data.location, data.firstYear, data.introduced, data.status,
     now, now, auth.user.username
   ).run();
   const pk = result.meta.last_row_id;
@@ -589,7 +612,7 @@ async function handleUpdatePlant(context, pkValue) {
   const pk = parsePk(pkValue);
   const beforeRow = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
   if (!beforeRow) throw new HttpError(404, 'ไม่พบพรรณไม้รายการนี้ อาจถูกลบไปแล้ว');
-  const data = normalizePlantInput(await readJson(request));
+  const data = normalizePlantInput(await readJson(request), beforeRow.status || DEFAULT_PLANT_STATUS);
 
   if (data.code !== beforeRow.code) {
     const duplicate = await env.DB.prepare('SELECT pk FROM plants WHERE code = ? AND pk != ?').bind(data.code, pk).first();
@@ -600,12 +623,12 @@ async function handleUpdatePlant(context, pkValue) {
   await env.DB.prepare(
     `UPDATE plants SET
        code = ?, name = ?, local_names = ?, scientific_name = ?, family = ?, habit = ?,
-       habit_group = ?, traits = ?, location = ?, first_year = ?, introduced = ?,
+       habit_group = ?, traits = ?, location = ?, first_year = ?, introduced = ?, status = ?,
        updated_at = ?, updated_by = ?
      WHERE pk = ?`
   ).bind(
     data.code, data.name, data.localNames, data.scientificName, data.family, data.habit,
-    data.habitGroup, data.traits, data.location, data.firstYear, data.introduced,
+    data.habitGroup, data.traits, data.location, data.firstYear, data.introduced, data.status,
     now, auth.user.username, pk
   ).run();
   const row = await env.DB.prepare('SELECT * FROM plants WHERE pk = ?').bind(pk).first();
