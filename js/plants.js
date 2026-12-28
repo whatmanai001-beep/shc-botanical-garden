@@ -247,8 +247,31 @@
 
   /* ---------- filtering & sorting ---------- */
 
-  function sortResults(list) {
+  function relevanceScore(plant, tokens) {
+    var score = 0;
+    var name = norm(plant.name);
+    var local = norm(plant.localNames);
+    var sci = norm(plant.scientificName);
+    var family = norm(plant.family);
+    var rest = norm([plant.habit, plant.traits, plant.location, plant.code].join(' '));
+    var whole = norm(state.q).trim();
+    if (name === whole) score += 300;
+    tokens.forEach(function (token) {
+      if (name.indexOf(token) !== -1) score += 120;
+      else if (local.indexOf(token) !== -1) score += 70;
+      else if (sci.indexOf(token) !== -1) score += 45;
+      else if (family.indexOf(token) !== -1) score += 30;
+      else if (rest.indexOf(token) !== -1) score += 8;
+    });
+    return score;
+  }
+
+  function sortResults(list, scores, hasQuery) {
     list.sort(function (a, b) {
+      if (hasQuery && state.sort === 'code') {
+        var scoreDiff = (scores.get(b) || 0) - (scores.get(a) || 0);
+        if (scoreDiff !== 0) return scoreDiff;
+      }
       if (state.sort === 'name') {
         return collator.compare(a.name, b.name) || codeNumber(a) - codeNumber(b);
       }
@@ -267,6 +290,7 @@
     var tokens = norm(state.q).trim().split(/\s+/).filter(Boolean);
     var locQuery = norm(state.loc.trim());
     var out = [];
+    var scores = new Map();
     for (var i = 0; i < plants.length; i += 1) {
       var plant = plants[i];
       if (tokens.length) {
@@ -282,9 +306,10 @@
       if (locQuery && norm(plant.location).indexOf(locQuery) === -1) continue;
       if (state.year && String(plant.firstYear) !== state.year) continue;
       if (state.foreign && !plant.introduced) continue;
+      scores.set(plant, tokens.length ? relevanceScore(plant, tokens) : 0);
       out.push(plant);
     }
-    return sortResults(out);
+    return sortResults(out, scores, tokens.length > 0);
   }
 
   function cardHTML(plant) {
