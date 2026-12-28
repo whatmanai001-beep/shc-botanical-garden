@@ -67,7 +67,7 @@ gh repo create shc-botanical-garden --public --source=. --remote=origin --push
 ### Cloudflare Pages (Direct Upload, แผนฟรี)
 
 ```bash
-npx wrangler pages project create shc-botanical-garden --production-branch=main
+npx wrangler pages project create shc-botanical-garden --production-branch=main --force
 npx wrangler pages deploy . --project-name=shc-botanical-garden --branch=main
 ```
 
