@@ -1,0 +1,176 @@
+/* ==========================================================================
+   สวนพฤกษศาสตร์โรงเรียนพระหฤทัยคอนแวนต์ · main.js
+   Shared UI: sticky header, mobile navigation, scroll reveal, lightbox, toast
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var doc = document;
+  var root = doc.documentElement;
+
+  /* ---------- helpers ---------- */
+  function syncModalState() {
+    root.classList.toggle('modal-open', !!doc.querySelector('dialog[open]'));
+  }
+
+  var toastEl = doc.getElementById('toast');
+  var toastTimer = null;
+  function showToast(message, duration) {
+    if (!toastEl) return;
+    toastEl.textContent = message;
+    toastEl.classList.add('is-visible');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      toastEl.classList.remove('is-visible');
+    }, duration || 2600);
+  }
+
+  window.GardenUI = {
+    showToast: showToast,
+    syncModalState: syncModalState
+  };
+
+  /* ---------- sticky header shadow ---------- */
+  var header = doc.querySelector('.site-header');
+  if (header) {
+    var onScroll = function () {
+      header.classList.toggle('is-scrolled', window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+
+  /* ---------- mobile navigation ---------- */
+  var navToggle = doc.querySelector('.nav-toggle');
+  var nav = doc.getElementById('primary-nav');
+  if (navToggle && nav) {
+    var setNav = function (open) {
+      nav.classList.toggle('is-open', open);
+      navToggle.setAttribute('aria-expanded', String(open));
+      navToggle.setAttribute('aria-label', open ? 'ปิดเมนู' : 'เปิดเมนู');
+      doc.body.classList.toggle('nav-open', open);
+    };
+    navToggle.addEventListener('click', function (event) {
+      event.stopPropagation();
+      setNav(!nav.classList.contains('is-open'));
+    });
+    nav.addEventListener('click', function (event) {
+      if (event.target.closest('a')) setNav(false);
+    });
+    doc.addEventListener('click', function (event) {
+      if (!nav.classList.contains('is-open')) return;
+      if (!nav.contains(event.target) && !navToggle.contains(event.target)) setNav(false);
+    });
+    window.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && nav.classList.contains('is-open')) {
+        setNav(false);
+        navToggle.focus();
+      }
+    });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 980 && nav.classList.contains('is-open')) setNav(false);
+    });
+  }
+
+  /* ---------- reveal on scroll ---------- */
+  var reveals = Array.prototype.slice.call(doc.querySelectorAll('.reveal'));
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reveals.length) {
+    /* nothing to do */
+  } else if (reduceMotion || !('IntersectionObserver' in window)) {
+    reveals.forEach(function (el) { el.classList.add('is-visible'); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -36px 0px' });
+    reveals.forEach(function (el) { io.observe(el); });
+  }
+
+  /* ---------- lightbox ---------- */
+  var lightbox = doc.getElementById('lightbox');
+  if (lightbox) {
+    var lbImg = doc.getElementById('lightbox-img');
+    var lbCaption = doc.getElementById('lightbox-caption');
+    var lbClose = doc.getElementById('lightbox-close');
+    var lbScroll = doc.getElementById('lightbox-scroll');
+    var lastTrigger = null;
+
+    var openLightbox = function (trigger) {
+      var src = trigger.getAttribute('data-src') || (trigger.querySelector('img') ? trigger.querySelector('img').currentSrc || trigger.querySelector('img').src : '');
+      if (!src) return;
+      var caption = trigger.getAttribute('data-caption') || '';
+      var alt = trigger.getAttribute('aria-label') || caption || 'ภาพขยาย';
+      var innerImg = trigger.querySelector('img');
+      if (innerImg && innerImg.alt) alt = innerImg.alt;
+      lastTrigger = trigger;
+      lightbox.classList.remove('is-zoomed');
+      if (lbImg) {
+        lbImg.src = src;
+        lbImg.alt = alt;
+      }
+      if (lbCaption) lbCaption.textContent = caption;
+      if (lbScroll) lbScroll.scrollTop = 0;
+      if (typeof lightbox.showModal === 'function') {
+        if (!lightbox.open) lightbox.showModal();
+      } else {
+        lightbox.setAttribute('open', '');
+      }
+      syncModalState();
+      if (lbClose) lbClose.focus();
+    };
+
+    var closeLightbox = function () {
+      if (typeof lightbox.close === 'function') {
+        if (lightbox.open) lightbox.close();
+      } else {
+        lightbox.removeAttribute('open');
+        lightbox.dispatchEvent(new Event('close'));
+      }
+    };
+
+    doc.addEventListener('click', function (event) {
+      var trigger = event.target.closest('[data-lightbox]');
+      if (!trigger) return;
+      event.preventDefault();
+      openLightbox(trigger);
+    });
+
+    if (lbClose) lbClose.addEventListener('click', closeLightbox);
+
+    lightbox.addEventListener('click', function (event) {
+      if (event.target === lightbox) closeLightbox();
+    });
+
+    if (lbScroll) {
+      lbScroll.addEventListener('click', function (event) {
+        if (event.target.closest('img') || event.target === lbScroll) {
+          lightbox.classList.toggle('is-zoomed');
+          var zoomed = lightbox.classList.contains('is-zoomed');
+          lbScroll.scrollTop = zoomed ? Math.max(0, (lbScroll.scrollHeight - lbScroll.clientHeight) * 0.18) : 0;
+          if (!zoomed) {
+            lbScroll.scrollLeft = 0;
+            lbScroll.scrollTop = 0;
+          }
+        }
+      });
+    }
+
+    lightbox.addEventListener('close', function () {
+      lightbox.classList.remove('is-zoomed');
+      syncModalState();
+      if (lbImg) {
+        lbImg.removeAttribute('src');
+        lbImg.removeAttribute('alt');
+      }
+      if (lastTrigger && typeof lastTrigger.focus === 'function' && doc.contains(lastTrigger)) {
+        lastTrigger.focus({ preventScroll: true });
+      }
+      lastTrigger = null;
+    });
+  }
+})();
