@@ -24,9 +24,18 @@
   var root = document.documentElement;
   var STATUS_ORDER = ['seen', 'not_seen', 'unknown'];
   var STATUS_LABELS = { seen: 'พบเห็น', not_seen: 'ไม่พบเห็น', unknown: 'ไม่ทราบสถานะ' };
+  var FOUND_PLACE_ORDER = ['area_1', 'area_2', 'area_3', 'area_4', 'area_5', 'searching'];
+  var FOUND_PLACE_LABELS = {
+    area_1: 'พื้นที่ 1', area_2: 'พื้นที่ 2', area_3: 'พื้นที่ 3', area_4: 'พื้นที่ 4', area_5: 'พื้นที่ 5',
+    searching: 'กำลังสืบค้นข้อมูลสถานที่'
+  };
 
   function statusOf(plant) {
     return plant && STATUS_LABELS[plant.status] ? plant.status : 'unknown';
+  }
+
+  function foundPlaceOf(plant) {
+    return plant && FOUND_PLACE_LABELS[plant.foundPlace] ? plant.foundPlace : 'searching';
   }
 
   function statusPill(status) {
@@ -49,8 +58,7 @@
     habitTotal: document.getElementById('habit-total'),
     familySelect: document.getElementById('family-select'),
     familyTotal: document.getElementById('family-total'),
-    locationsList: document.getElementById('locations-list'),
-    locInput: document.getElementById('location-input'),
+    foundPlaceSelect: document.getElementById('found-place-select'),
     yearSelect: document.getElementById('year-select'),
     foreignCheck: document.getElementById('foreign-check'),
     clearFilters: document.getElementById('clear-filters'),
@@ -70,7 +78,7 @@
     status: '',
     group: '',
     family: '',
-    loc: '',
+    place: '',
     year: '',
     foreign: false,
     sort: 'code',
@@ -111,11 +119,15 @@
     if (!meta.firstYearCounts || typeof meta.firstYearCounts !== 'object') meta.firstYearCounts = {};
 
     var statusCounts = { seen: 0, not_seen: 0, unknown: 0 };
+    var foundPlaceCounts = { area_1: 0, area_2: 0, area_3: 0, area_4: 0, area_5: 0, searching: 0 };
     plants.forEach(function (plant) {
       plant.status = statusOf(plant);
       statusCounts[plant.status] += 1;
+      plant.foundPlace = foundPlaceOf(plant);
+      foundPlaceCounts[plant.foundPlace] += 1;
     });
     meta.statusCounts = statusCounts;
+    meta.foundPlaceCounts = foundPlaceCounts;
 
     searchIndex = plants.map(function (plant) {
       return norm([
@@ -126,6 +138,7 @@
         plant.habit,
         plant.traits,
         plant.location,
+        FOUND_PLACE_LABELS[plant.foundPlace],
         plant.code
       ].join(' '));
     });
@@ -169,16 +182,11 @@
     el.familySelect.appendChild(familyFragment);
     if (el.familyTotal) el.familyTotal.textContent = familyNames.length + ' วงศ์';
 
-    var locations = Array.from(new Set(plants.map(function (plant) { return plant.location; }).filter(Boolean))).sort(function (a, b) {
-      return collator.compare(a, b);
+    var placeHtml = '<option value="">ทุกสถานที่</option>';
+    FOUND_PLACE_ORDER.forEach(function (key) {
+      placeHtml += '<option value="' + key + '">' + esc(FOUND_PLACE_LABELS[key]) + ' (' + (meta.foundPlaceCounts[key] || 0) + ')</option>';
     });
-    var locationFragment = document.createDocumentFragment();
-    locations.forEach(function (location) {
-      var option = document.createElement('option');
-      option.value = location;
-      locationFragment.appendChild(option);
-    });
-    el.locationsList.appendChild(locationFragment);
+    el.foundPlaceSelect.innerHTML = placeHtml;
 
     Object.keys(meta.firstYearCounts)
       .filter(function (year) { return meta.firstYearCounts[year] > 0; })
@@ -202,7 +210,8 @@
     if (!meta.habitGroups.some(function (group) { return group.key === state.group; })) state.group = '';
     state.family = params.get('family') || '';
     if (!familyCounts.has(state.family)) state.family = '';
-    state.loc = params.get('loc') || '';
+    state.place = params.get('place') || '';
+    if (FOUND_PLACE_ORDER.indexOf(state.place) === -1) state.place = '';
     state.year = params.get('year') || '';
     if (!(state.year in meta.firstYearCounts)) state.year = '';
     state.foreign = params.get('foreign') === '1' || params.get('foreign') === 'true';
@@ -218,7 +227,7 @@
     if (state.status) params.set('status', state.status);
     if (state.group) params.set('group', state.group);
     if (state.family) params.set('family', state.family);
-    if (state.loc.trim()) params.set('loc', state.loc.trim());
+    if (state.place) params.set('place', state.place);
     if (state.year) params.set('year', state.year);
     if (state.foreign) params.set('foreign', '1');
     if (state.sort !== 'code') params.set('sort', state.sort);
@@ -251,7 +260,7 @@
     if (state.status) count += 1;
     if (state.group) count += 1;
     if (state.family) count += 1;
-    if (state.loc.trim()) count += 1;
+    if (state.place) count += 1;
     if (state.year) count += 1;
     if (state.foreign) count += 1;
     return count;
@@ -276,7 +285,7 @@
       radio.checked = radio.value === state.group;
     });
     el.familySelect.value = state.family;
-    el.locInput.value = state.loc;
+    el.foundPlaceSelect.value = state.place;
     el.yearSelect.value = state.year;
     el.foreignCheck.checked = state.foreign;
     el.sortSelect.value = state.sort;
@@ -297,7 +306,7 @@
     var local = norm(plant.localNames);
     var sci = norm(plant.scientificName);
     var family = norm(plant.family);
-    var rest = norm([plant.habit, plant.traits, plant.location, plant.code].join(' '));
+    var rest = norm([plant.habit, plant.traits, plant.location, FOUND_PLACE_LABELS[foundPlaceOf(plant)], plant.code].join(' '));
     var whole = norm(state.q).trim();
     if (name === whole) score += 300;
     tokens.forEach(function (token) {
@@ -332,7 +341,6 @@
 
   function getResults() {
     var tokens = norm(state.q).trim().split(/\s+/).filter(Boolean);
-    var locQuery = norm(state.loc.trim());
     var out = [];
     var scores = new Map();
     for (var i = 0; i < plants.length; i += 1) {
@@ -348,7 +356,7 @@
       if (state.status && statusOf(plant) !== state.status) continue;
       if (state.group && plant.habitGroup !== state.group) continue;
       if (state.family && plant.family !== state.family) continue;
-      if (locQuery && norm(plant.location).indexOf(locQuery) === -1) continue;
+      if (state.place && foundPlaceOf(plant) !== state.place) continue;
       if (state.year && String(plant.firstYear) !== state.year) continue;
       if (state.foreign && !plant.introduced) continue;
       scores.set(plant, tokens.length ? relevanceScore(plant, tokens) : 0);
@@ -392,9 +400,9 @@
       chips.push('<button class="chip" type="button" data-clear="' + key + '">' + esc(label) + ' <span class="x" aria-hidden="true">×</span></button>');
     }
     if (state.status) add('status', 'สถานะ: ' + STATUS_LABELS[state.status]);
+    if (state.place) add('place', 'สถานที่ที่พบ: ' + FOUND_PLACE_LABELS[state.place]);
     if (state.group) add('group', 'กลุ่มพืช: ' + state.group);
     if (state.family) add('family', 'วงศ์: ' + state.family);
-    if (state.loc.trim()) add('loc', 'บริเวณที่พบ: ' + state.loc.trim());
     if (state.year) add('year', 'ปีที่พบครั้งแรก: พ.ศ. ' + state.year);
     if (state.foreign) add('foreign', 'มาจากต่างประเทศ');
     if (!chips.length) {
@@ -438,7 +446,7 @@
     state.status = '';
     state.group = '';
     state.family = '';
-    state.loc = '';
+    state.place = '';
     state.year = '';
     state.foreign = false;
     if (includeQuery) state.q = '';
@@ -449,9 +457,9 @@
 
   function clearChip(key) {
     if (key === 'status') state.status = '';
+    if (key === 'place') state.place = '';
     if (key === 'group') state.group = '';
     if (key === 'family') state.family = '';
-    if (key === 'loc') state.loc = '';
     if (key === 'year') state.year = '';
     if (key === 'foreign') state.foreign = false;
     state.limit = 24;
@@ -460,7 +468,6 @@
   }
 
   var searchTimer = null;
-  var locationTimer = null;
 
   function bindFilterEvents() {
     el.statusOptions.addEventListener('change', function (event) {
@@ -485,6 +492,12 @@
       applyChange();
     });
 
+    el.foundPlaceSelect.addEventListener('change', function () {
+      state.place = el.foundPlaceSelect.value;
+      state.limit = 24;
+      applyChange();
+    });
+
     el.yearSelect.addEventListener('change', function () {
       state.year = el.yearSelect.value;
       state.limit = 24;
@@ -495,24 +508,6 @@
       state.foreign = el.foreignCheck.checked;
       state.limit = 24;
       applyChange();
-    });
-
-    el.locInput.addEventListener('input', function () {
-      state.loc = el.locInput.value;
-      window.clearTimeout(locationTimer);
-      locationTimer = window.setTimeout(function () {
-        state.limit = 24;
-        applyChange();
-      }, 220);
-    });
-
-    el.locInput.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        window.clearTimeout(locationTimer);
-        state.limit = 24;
-        applyChange();
-      }
     });
 
     el.searchInput.addEventListener('input', function () {
@@ -688,6 +683,7 @@
       '<dl class="dialog-grid">' +
         factHTML('i-sprout', 'ลักษณะวิสัย', plant.habit || 'ไม่ระบุ') +
         factHTML('i-calendar', 'ปีที่พบครั้งแรก', 'พ.ศ. ' + plant.firstYear) +
+        factHTML('i-pin', 'สถานที่ที่พบ', FOUND_PLACE_LABELS[foundPlaceOf(plant)]) +
         factHTML('i-pin', 'บริเวณที่พบ', plant.location || 'ไม่ระบุ') +
         factHTML('i-family', 'วงศ์', plant.family || 'ไม่ระบุ') +
       '</dl>' +

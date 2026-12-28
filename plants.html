@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ฐานข้อมูลพรรณไม้ | สวนพฤกษศาสตร์โรงเรียนพระหฤทัยคอนแวนต์</title>
-  <meta name="description" content="ค้นหาทะเบียนพรรณไม้ โรงเรียนพระหฤทัยคอนแวนต์ ปีการศึกษา 2557 จำนวน 442 รายการ กรองตามกลุ่มพืช วงศ์ บริเวณที่พบ ปีที่พบครั้งแรก และแหล่งที่มา พร้อมรายละเอียดลักษณะเด่นของพืช">
+  <meta name="description" content="ค้นหาทะเบียนพรรณไม้ โรงเรียนพระหฤทัยคอนแวนต์ ปีการศึกษา 2557 จำนวน 442 รายการ กรองตามสถานะการพบเห็น กลุ่มพืช วงศ์ สถานที่ที่พบ ปีที่พบครั้งแรก และแหล่งที่มา พร้อมรายละเอียดลักษณะเด่นของพืช">
   <meta name="theme-color" content="#103428">
   <link rel="canonical" href="https://shc-botanical-garden.pages.dev/plants">
   <meta property="og:title" content="ฐานข้อมูลพรรณไม้ | สวนพฤกษศาสตร์โรงเรียนพระหฤทัยคอนแวนต์">
@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Trirong:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261228a">
+  <link rel="stylesheet" href="/css/style.css?v=20261228b">
   <script>document.documentElement.classList.add('js');</script>
 </head>
 <body data-page="plants">
@@ -144,9 +144,10 @@
         </div>
 
         <div class="filter-group">
-          <label class="filter-title" for="location-input">บริเวณที่พบ</label>
-          <input class="filter-input" id="location-input" type="text" list="locations-list" placeholder="เช่น หน้าตึกสิรินเทพ" autocomplete="off">
-          <datalist id="locations-list"></datalist>
+          <label class="filter-title" for="found-place-select">สถานที่ที่พบ</label>
+          <select class="filter-select" id="found-place-select">
+            <option value="">ทุกสถานที่</option>
+          </select>
         </div>
 
         <div class="filter-group">
@@ -285,8 +286,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/js/registry-data.js?v=20261228a" defer></script>
-<script src="/js/main.js?v=20261228a" defer></script>
-<script src="/js/plants.js?v=20261228a" defer></script>
+<script src="/js/registry-data.js?v=20261228b" defer></script>
+<script src="/js/main.js?v=20261228b" defer></script>
+<script src="/js/plants.js?v=20261228b" defer></script>
 </body>
 </html>

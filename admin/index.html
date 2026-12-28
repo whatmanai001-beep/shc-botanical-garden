@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Trirong:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/admin/admin.css?v=20261228a">
+<link rel="stylesheet" href="/admin/admin.css?v=20261228b">
 </head>
 <body class="admin-body">
 
@@ -372,6 +372,19 @@
                 <p class="field-error" data-error-for="traits" hidden></p>
               </div>
               <div class="field field--full">
+                <label class="field-label" for="pf-found-place">สถานที่ที่พบ</label>
+                <select id="pf-found-place" name="foundPlace">
+                  <option value="area_1">พื้นที่ 1</option>
+                  <option value="area_2">พื้นที่ 2</option>
+                  <option value="area_3">พื้นที่ 3</option>
+                  <option value="area_4">พื้นที่ 4</option>
+                  <option value="area_5">พื้นที่ 5</option>
+                  <option value="searching" selected>กำลังสืบค้นข้อมูลสถานที่</option>
+                </select>
+                <p class="field-hint">ใช้สำหรับกรองในหน้าฐานข้อมูลพรรณไม้ ค่าเริ่มต้นคือ “กำลังสืบค้นข้อมูลสถานที่”</p>
+                <p class="field-error" data-error-for="foundPlace" hidden></p>
+              </div>
+              <div class="field field--full">
                 <label class="field-label" for="pf-location">บริเวณที่พบในโรงเรียน</label>
                 <textarea id="pf-location" name="location" rows="2" maxlength="600" placeholder="เช่น แปลงผักหน้าอาคารสิรินเทพ"></textarea>
                 <p class="field-error" data-error-for="location" hidden></p>
@@ -502,7 +515,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/admin/vendor/heic2any.min.js?v=20261228a" defer></script>
-<script src="/admin/admin.js?v=20261228a" defer></script>
+<script src="/admin/vendor/heic2any.min.js?v=20261228b" defer></script>
+<script src="/admin/admin.js?v=20261228b" defer></script>
 </body>
 </html>

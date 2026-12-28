@@ -21,9 +21,17 @@
   };
   const STATUS_LABELS = { seen: 'พบเห็น', not_seen: 'ไม่พบเห็น', unknown: 'ไม่ทราบสถานะ' };
   const STATUS_BADGE = { seen: 'badge--ok', not_seen: 'badge--rose', unknown: 'badge--muted' };
+  const FOUND_PLACE_LABELS = {
+    area_1: 'พื้นที่ 1', area_2: 'พื้นที่ 2', area_3: 'พื้นที่ 3', area_4: 'พื้นที่ 4', area_5: 'พื้นที่ 5',
+    searching: 'กำลังสืบค้นข้อมูลสถานที่'
+  };
 
   function plantStatus(plant) {
     return plant && STATUS_LABELS[plant.status] ? plant.status : 'unknown';
+  }
+
+  function plantFoundPlace(plant) {
+    return plant && FOUND_PLACE_LABELS[plant.foundPlace] ? plant.foundPlace : 'searching';
   }
 
   const state = {
@@ -504,7 +512,7 @@
       const haystack = norm([
         plant.code, plant.name, plant.localNames, plant.scientificName,
         plant.family, plant.habitGroup, plant.habit, plant.location,
-        STATUS_LABELS[plantStatus(plant)]
+        FOUND_PLACE_LABELS[plantFoundPlace(plant)], STATUS_LABELS[plantStatus(plant)]
       ].join(' '));
       return tokens.every((token) => haystack.indexOf(token) !== -1);
     }).sort((a, b) => (codeNumber(a.code) - codeNumber(b.code)) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) || (a.pk - b.pk));
@@ -678,12 +686,14 @@
       f.habitGroup.value = plant.habitGroup || '';
       f.traits.value = plant.traits || '';
       f.location.value = plant.location || '';
+      f.foundPlace.value = plantFoundPlace(plant);
       f.firstYear.value = plant.firstYear || 2557;
       f.introduced.checked = !!plant.introduced;
       f.status.value = plantStatus(plant);
     } else {
       f.firstYear.value = 2557;
       f.habitGroup.value = '';
+      f.foundPlace.value = 'searching';
       f.status.value = 'unknown';
       f.code.placeholder = 'เช่น ' + suggestNextCode();
     }
@@ -714,6 +724,7 @@
       habitGroup: f.habitGroup.value,
       traits: f.traits.value,
       location: f.location.value,
+      foundPlace: f.foundPlace.value,
       firstYear: f.firstYear.value.trim(),
       introduced: f.introduced.checked,
       status: f.status.value
